@@ -7,6 +7,9 @@ BANE
 
 Aegean
 - Fix a crash with recent versions of numpy when the covariance matrix of a fit is singular [#231](https://github.com/PaulHancock/Aegean/issues/231)
+- Fix the fitting of the position angle, which hardly moved from the angle of the beam. **This changes the angles, shapes and fluxes of extended sources and blended components**. Fits with many components can take longer
+- Fix the uncertainties: **`err_a`, `err_b` and `err_pa` were much too small**, and in islands with more than one component the uncertainties of the first were used for all of them. `err_int_flux` now includes the correlations between the peak flux and the size
+- When the uncertainties of a fit are unknown they are now all -1, and the source is flagged (`FITERR`)
 
 ### December 04 2026
 
