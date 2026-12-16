@@ -175,6 +175,24 @@ def test_bias_correct():
     fitting.bias_correct(model, data)
 
 
+def test_covar_errors_singular():
+    """
+    A singular covariance matrix should give placeholder errors, not a crash
+    """
+    # A component far outside the image makes no difference to any pixel, so
+    # all its derivatives are zero and the covariance matrix can't be inverted
+    model = make_model()
+    model['c0_xo'].value = 1000
+    for C in [None, np.eye(100)]:
+        fitted = fitting.covar_errors(
+            model, np.ones((10, 10)), errs=1, B=None, C=C)
+        for p in ['amp', 'xo', 'yo']:
+            stderr = fitted['c0_' + p].stderr
+            if not stderr == -2:
+                raise AssertionError(f"stderr of {p} is {stderr}")
+            fitted['c0_' + p].stderr = None
+
+
 if __name__ == "__main__":
     # introspect and run all the functions starting with 'test'
     for f in dir():

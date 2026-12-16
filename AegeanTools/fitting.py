@@ -1350,7 +1350,7 @@ def covar_errors(params, data, errs, B, C=None):
             J = lmfit_jacobian(params, mask[0], mask[1], errs=errs)
             covar = np.transpose(J).dot(inv(C)).dot(J)
             onesigma = np.sqrt(np.diag(inv(covar)))
-        except (np.linalg.linalg.LinAlgError, ValueError):
+        except (np.linalg.LinAlgError, ValueError):
             C = None
 
     if C is None:
@@ -1358,7 +1358,7 @@ def covar_errors(params, data, errs, B, C=None):
             J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
             covar = np.transpose(J).dot(J)
             onesigma = np.sqrt(np.diag(inv(covar)))
-        except (np.linalg.linalg.LinAlgError, ValueError):
+        except (np.linalg.LinAlgError, ValueError):
             onesigma = [-2] * len(mask[0])
 
     for i in range(int(params["components"].value)):
