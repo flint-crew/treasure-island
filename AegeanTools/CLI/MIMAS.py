@@ -2,11 +2,10 @@
 import configargparse
 import sys
 
-from AegeanTools import MIMAS, __citation__
+from AegeanTools import MIMAS, __citation__, __version__
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
-__date__ = "2025-01-14"
 
 
 def main():
@@ -240,7 +239,7 @@ def main():
     group4.add_argument(
         "--version",
         action="version",
-        version="%(prog)s " + MIMAS.__version__ + "-({0})".format(MIMAS.__date__),
+        version="%(prog)s {0}".format(__version__),
     )
     group4.add_argument(
         "--cite",
@@ -266,7 +265,7 @@ def main():
     # get the MIMAS logger
     logging_level = logging.DEBUG if results.debug else logging.INFO
     logger.setLevel(level=logging_level)
-    logger.info("This is MIMAS {0}-({1})".format(MIMAS.__version__, MIMAS.__date__))
+    logger.info("This is MIMAS {0}".format(__version__))
 
     if len(results.fits_mask) > 0:
         logger.info("The --fitsmask option is not yet implemented.")

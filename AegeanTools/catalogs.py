@@ -15,11 +15,10 @@ from astropy.table.table import Table
 
 from AegeanTools.logging import logger
 
+from . import __version__
 from .models import ComponentSource, classify_catalog
 
 __author__ = "Paul Hancock"
-__version__ = "1.1"
-__date__ = "2022-07-15"
 
 
 # writing table formats
@@ -117,7 +116,7 @@ def update_meta_data(meta=None):
         meta["DATE"] = strftime("%Y-%m-%d %H:%M:%S", gmtime())
     if "PROGRAM" not in meta:
         meta["PROGRAM"] = "AegeanTools.catalogs"
-        meta["PROGVER"] = "{0}-({1})".format(__version__, __date__)
+        meta["PROGVER"] = __version__
     return meta
 
 
@@ -527,10 +526,7 @@ def writeIslandContours(filename, catalog, fmt="reg"):
 
     out = open(filename, "w")
     print("#Aegean island contours", file=out)
-    print(
-        "#AegeanTools.catalogs version {0}-({1})".format(__version__, __date__),
-        file=out,
-    )
+    print("#AegeanTools.catalogs version {0}".format(__version__), file=out)
     line_fmt = "image;line({0},{1},{2},{3})"
     text_fmt = "fk5; text({0},{1}) # text={{{2}}}"
     mas_fmt = "image; line({1},{0},{3},{2}) #color = yellow"
@@ -631,7 +627,7 @@ def writeAnn(filename, catalog, fmt):
         if fmt == "ann":
             new_file = re.sub(".ann$", "_{0}.ann".format(suffix), filename)
             out = open(new_file, "w")
-            print("#Aegean version {0}-({1})".format(__version__, __date__), file=out)
+            print("#Aegean version {0}".format(__version__), file=out)
             print("PA SKY", file=out)
             print("FONT hershey12", file=out)
             print("COORD W", file=out)
@@ -641,7 +637,7 @@ def writeAnn(filename, catalog, fmt):
         else:  # reg
             new_file = re.sub(".reg$", "_{0}.reg".format(suffix), filename)
             out = open(new_file, "w")
-            print("#Aegean version {0}-({1})".format(__version__, __date__), file=out)
+            print("#Aegean version {0}".format(__version__), file=out)
             print("fk5", file=out)
             formatter = (
                 "ellipse {0} {1} {2:.9f}d {3:.9f}d {4:+07.3f}d " + '# text="{5}"'
@@ -695,7 +691,7 @@ def writeCRTF(filename, catalog, fmt):
 
         with open(new_file, "w") as out:
             out.write("#CRTFv0 CASA Region Text Format version 0\n")
-            out.write(f"#Aegean version {__version__}-({__date__})\n")
+            out.write(f"#Aegean version {__version__}\n")
 
             for ra, dec, bmaj, bmin, pa, name in zip(
                 ras, decs, bmajs, bmins, pas, names
