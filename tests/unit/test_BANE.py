@@ -36,6 +36,55 @@ def test_sigmaclip():
         raise AssertionError()
 
 
+def simple_sigmaclip(arr, lo, hi, reps=10):
+    """A simple but slow version of sigma clipping, to compare with"""
+    arr = arr[np.isfinite(arr)]
+    if len(arr) < 1:
+        return np.nan, np.nan
+    mean, std = np.mean(arr), np.std(arr)
+    for _ in range(reps):
+        clipped = arr[(arr > mean - std * lo) & (arr < mean + std * hi)]
+        if len(clipped) < 1 or len(clipped) == len(arr):
+            break
+        arr = clipped
+        mean, std = np.mean(arr), np.std(arr)
+    return mean, std
+
+
+def test_clip_box():
+    """Test that clipping within a box agrees with the simple version"""
+    rng = np.random.default_rng(0)
+    image = rng.normal(size=(60, 70))
+    sources = image + 50 * (rng.random(image.shape) > 0.97)
+    blanks = np.where(rng.random(image.shape) > 0.5, np.nan, sources)
+    infinite = np.where(rng.random(image.shape) > 0.9, np.inf, blanks)
+    images = {
+        "noise": image,
+        "sources": sources,
+        "blanks": blanks,
+        "infinite": np.where(rng.random(image.shape) > 0.9, -np.inf, infinite),
+        "tiny values": sources * 1e-9,
+        "large offset": sources + 1e6,
+        "skewed": np.exp(2 * image),
+        "constant": np.full(image.shape, 0.1),
+        "all blank": np.full(image.shape, np.nan),
+        "one pixel": np.where(np.arange(70) == 30, 5.0, np.nan) * np.ones((60, 1)),
+    }
+    boxes = [(0, 60, 0, 70), (10, 40, 25, 33), (5, 6, 0, 70), (59, 60, 69, 70)]
+    boxes += [(20, 20, 0, 70), (0, 60, 30, 30)]  # these are empty
+    for name, data in images.items():
+        for box in boxes:
+            for lo, hi, reps in [(3, 3, 10), (2, 4, 10), (1.5, 1.5, 2), (3, 3, 0)]:
+                found = BANE.clip_box(data, *box, float(lo), float(hi), reps)
+                pixels = data[box[0] : box[1], box[2] : box[3]]
+                expected = simple_sigmaclip(pixels, lo, hi, reps)
+                scale = np.nanmax(np.abs([1e-300, *expected]))
+                if not np.allclose(
+                    found, expected, rtol=1e-9, atol=1e-12 * scale, equal_nan=True
+                ):
+                    raise AssertionError(f"{name} {box}: {found} != {expected}")
+
+
 def test_filter_image():
     """Test filter image"""
     # data = np.random.random((30, 30), dtype=np.float32)

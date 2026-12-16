@@ -19,20 +19,12 @@ from time import gmtime, strftime
 import numpy as np
 import scipy
 from astropy.io import fits
+from numba import njit
 from scipy.interpolate import RegularGridInterpolator
 
 from AegeanTools.logging import logger
 
 from .fits_tools import compress
-
-
-# don't freak out if numba isn't installed
-try:
-    from numba import njit
-except ImportError:
-
-    def njit(f):
-        return f
 
 
 __author__ = "Paul Hancock"
@@ -53,7 +45,75 @@ def init(b, mem):
     memory_id = mem
 
 
-@njit
+# NaNs have to be compared correctly, so only some of the fastmath options are safe
+@njit(nogil=True, fastmath={"reassoc", "nsz", "contract"})
+def clip_box(data, r_min, r_max, c_min, c_max, lo, hi, reps):
+    """
+    Perform sigma clipping on the pixels within a box, ignoring non finite
+    values. See :func:`AegeanTools.BANE.sigmaclip`.
+
+    This is where BANE spends most of its time. Instead of making a smaller copy
+    of the pixels in each iteration, keep track of the limits that they must be
+    within.
+
+    Parameters
+    ----------
+    data : 2d-array
+        The image, as float64.
+    r_min, r_max, c_min, c_max : int
+        The rows and columns of the box, not including r_max and c_max.
+    lo, hi : float
+        The negative and positive clipping levels.
+    reps : int
+        The maximum number of times to clip.
+
+    Returns
+    -------
+    mean, std : float
+        The mean and std of the remaining pixels, nan if there are none.
+    """
+    # Subtract a typical value from the pixels so that the sums remain accurate
+    # when the mean is much larger than the std
+    typical = 0.0
+    for r in range(r_min, r_max):
+        for c in range(c_min, c_max):
+            if np.isfinite(data[r, c]):
+                typical = data[r, c]
+                break
+        else:
+            continue
+        break
+
+    mean = std = np.nan
+    lower, upper = -np.inf, np.inf
+    prev_valid = -1
+    for _ in range(reps + 1):
+        valid = 0
+        total = total_sq = 0.0
+        for r in range(r_min, r_max):
+            for c in range(c_min, c_max):
+                # this is False for nan and +/-inf
+                keep = (data[r, c] > lower) & (data[r, c] < upper)
+                diff = data[r, c] - typical if keep else 0.0
+                valid += keep
+                total += diff
+                total_sq += diff * diff
+
+        # stop when there is nothing left, or nothing was clipped
+        if valid < 1 or valid == prev_valid:
+            break
+        prev_valid = valid
+
+        offset = total / valid
+        mean = typical + offset
+        std = np.sqrt(max(total_sq / valid - offset * offset, 0.0))
+        typical = mean
+        lower = max(lower, mean - std * lo)
+        upper = min(upper, mean + std * hi)
+
+    return mean, std
+
+
 def sigmaclip(arr, lo, hi, reps=10):
     """
     Perform sigma clipping on an array, ignoring non finite values.
@@ -86,31 +146,8 @@ def sigmaclip(arr, lo, hi, reps=10):
     Scipy v0.16 now contains a comparable method that will ignore nan/inf
     values.
     """
-    clipped = arr[np.isfinite(arr)]
-
-    if len(clipped) < 1:
-        return np.nan, np.nan
-
-    std = np.std(clipped)
-    mean = np.mean(clipped)
-    prev_valid = len(clipped)
-    for count in range(int(reps)):
-        mask = (clipped > mean - std * lo) & (clipped < mean + std * hi)
-        clipped = clipped[mask]
-
-        curr_valid = len(clipped)
-        if curr_valid < 1:
-            break
-        # No change in statistics if no change is noted
-        if prev_valid == curr_valid:
-            break
-        std = np.std(clipped)
-        mean = np.mean(clipped)
-        prev_valid = curr_valid
-    # else:  # disable logging so that numba can be fast
-    #     logger.debug("No stopping criteria was reached after {0} cycles".format(count))
-
-    return mean, std
+    data = np.asarray(arr, dtype=np.float64).reshape(1, -1)
+    return clip_box(data, 0, 1, 0, data.shape[1], float(lo), float(hi), int(reps))
 
 
 def _sf2(args):
@@ -284,9 +321,7 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     for i, row in enumerate(rows):
         for j, col in enumerate(cols):
             r_min, r_max, c_min, c_max = box(row, col)
-            new = data[r_min:r_max, c_min:c_max]
-            new = np.ravel(new)
-            bkg, _ = sigmaclip(new, 3, 3)
+            bkg, _ = clip_box(data, r_min, r_max, c_min, c_max, 3.0, 3.0, 10)
             vals[i, j] = bkg
 
     # indices of all the pixels within our region
@@ -322,9 +357,7 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     for i, row in enumerate(rows):
         for j, col in enumerate(cols):
             r_min, r_max, c_min, c_max = box(row, col)
-            new = data[r_min:r_max, c_min:c_max]
-            new = np.ravel(new)
-            _, rms = sigmaclip(new, 3, 3)
+            _, rms = clip_box(data, r_min, r_max, c_min, c_max, 3.0, 3.0, 10)
             vals[i, j] = rms
 
     logger.debug("Interpolating rms to sharemem")
