@@ -258,10 +258,9 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     del ifunc, interp_bkg
     logger.debug(" ... done writing bkg")
 
-    # wait for all to complete
-    i = barrier.wait()
-    if i == 0:
-        barrier.reset()
+    # wait for all to complete (the barrier resets itself, calling reset() here
+    # would break any worker that is already waiting at the next barrier)
+    barrier.wait()
 
     logger.debug("background subtraction")
     data[0 + ymin - data_row_min : data.shape[0] - (data_row_max - ymax), :] -= ibkg[
@@ -288,10 +287,9 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     logger.debug(" .. done writing rms")
 
     if domask:
-        # wait for all to complete
-        i = barrier.wait()
-        if i == 0:
-            barrier.reset()
+        # wait for all to complete (the barrier resets itself, calling reset() here
+        # would break any worker that is already waiting at the next barrier)
+        barrier.wait()
 
         logger.debug("applying mask")
         mask = ~np.isfinite(

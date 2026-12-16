@@ -3,6 +3,9 @@
 Test BANE.py
 """
 import os
+import threading
+import time
+from types import SimpleNamespace
 
 import numpy as np
 from astropy.io import fits
@@ -148,6 +151,64 @@ def test_BSCALE():
     finally:
         os.remove("dlme.fits")
     return
+
+
+def test_sigma_filter_barrier_race(monkeypatch):
+    """
+    A worker that is slow to leave the first barrier must not disturb one that
+    is already waiting at the second. This used to leave BANE hanging forever.
+    """
+    shape = (40, 40)
+    fits.writeto("race.fits", np.random.default_rng(0).normal(size=shape))
+
+    class SlowFirstBarrier(threading.Barrier):
+        """Hold back one worker until the other is at the second barrier"""
+
+        held = False
+
+        def wait(self, timeout=None):
+            i = super().wait(timeout)
+            if i == 0 and not self.held:
+                self.held = True
+                deadline = time.monotonic() + 10
+                while self.n_waiting == 0 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+            return i
+
+    # run the workers as threads, with plain buffers as the shared memory
+    nbytes = int(np.prod(shape)) * 8
+    buffers = {"ibkg_race": bytearray(nbytes), "irms_race": bytearray(nbytes)}
+    monkeypatch.setattr(
+        BANE, "SharedMemory", lambda name, create: SimpleNamespace(buf=buffers[name])
+    )
+    monkeypatch.setattr(BANE, "memory_id", "race")
+    # the timeout turns a hang into a failure
+    monkeypatch.setattr(BANE, "barrier", SlowFirstBarrier(2, timeout=30))
+
+    errors = []
+
+    def work(region):
+        try:
+            BANE.sigma_filter("race.fits", region, (4, 4), (20, 20), shape, True, 0)
+        except Exception as e:
+            errors.append(repr(e))
+
+    workers = [
+        threading.Thread(target=work, args=(r,), daemon=True)
+        for r in [(0, 20), (20, 40)]
+    ]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(timeout=90)
+
+    if any(w.is_alive() for w in workers):
+        raise AssertionError("workers are stuck")
+    if errors:
+        raise AssertionError(f"workers failed: {errors}")
+    rms = np.frombuffer(buffers["irms_race"], dtype=np.float64)
+    if not np.all(rms > 0):
+        raise AssertionError("rms was not computed for the whole image")
 
 
 if __name__ == "__main__":
