@@ -193,6 +193,45 @@ def test_covar_errors_singular():
             fitted['c0_' + p].stderr = None
 
 
+def make_elongated_model(amp=1, theta=25, prefix='c0_', xo=20, yo=20):
+    """Make a model of one elongated component for which everything is fit"""
+    model = lmfit.Parameters()
+    values = dict(amp=amp, xo=xo, yo=yo, sx=4, sy=2, theta=theta)
+    for name, value in values.items():
+        model.add(prefix + name, value, vary=True)
+    model.add('components', 1, vary=False)
+    return model
+
+
+def test_theta_derivatives():
+    """
+    The derivatives with respect to theta must be per degree, the same as theta.
+    This doesn't show for components that are nearly circular
+    """
+    model = make_elongated_model()
+    x, y = np.indices((41, 41))
+    for func in ['jacobian', 'hessian']:
+        ana = getattr(fitting, func)(model, x, y)[-1]
+        emp = getattr(fitting, 'emp_' + func)(model, x, y)[-1]
+        # the empirical second derivatives are not very precise
+        if not np.allclose(ana, emp, atol=1e-2 * np.max(np.abs(emp))):
+            raise AssertionError(f"the theta part of the {func} is wrong")
+
+
+def test_fit_finds_theta():
+    """The fit must find the angle and shape when it starts from a wrong angle"""
+    x, y = np.indices((41, 41))
+    truth = make_elongated_model(amp=10, theta=60)
+    data = fitting.ntwodgaussian_lmfit(truth)(x, y)
+
+    start = make_elongated_model(amp=9, theta=0)
+    start['c0_sx'].value, start['c0_sy'].value = 3.1, 2.9
+    result, _ = fitting.do_lmfit(data, start)
+    model = fitting.ntwodgaussian_lmfit(result.params)(x, y)
+    if not np.allclose(model, data, atol=1e-3):
+        raise AssertionError(f"largest residual {np.max(np.abs(model - data))}")
+
+
 if __name__ == "__main__":
     # introspect and run all the functions starting with 'test'
     for f in dir():

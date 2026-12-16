@@ -238,6 +238,8 @@ def jacobian(pars, x, y):
             dmdtheta = (
                 model * (sy**2 - sx**2) * (xsin - ycos) * (xcos + ysin) / sx**2 / sy**2
             )
+            # theta is in degrees
+            dmdtheta *= np.pi / 180
             matrix.append(dmdtheta)
 
     return np.array(matrix)
@@ -358,6 +360,9 @@ def hessian(pars, x, y):
     --------
     :func:`AegeanTools.fitting.emp_hessian`
     """
+    # theta is in degrees but the derivatives below are per radian
+    per_deg = np.pi / 180
+
     j = 0  # keeping track of the number of variable parameters
     # total number of variable parameters
     ntvar = np.sum([pars[k].vary for k in pars.keys() if k != "components"])
@@ -428,7 +433,7 @@ def hessian(pars, x, y):
                 # H(amp,t) =  (-1.0*sx**2 + sy**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(amp*sx**2*sy**2)
                 hmat[j][k] = (xsin - ycos) * (xcos + ysin)
                 hmat[j][k] *= sy2 - sx2
-                hmat[j][k] *= model / (amp * sx2 * sy2)
+                hmat[j][k] *= model / (amp * sx2 * sy2) * per_deg
                 # k += 1
             j += 1
 
@@ -480,7 +485,7 @@ def hessian(pars, x, y):
                 hmat[j][k] *= sx2 * (xsin - ycos) * sint + sy2 * (xcos + ysin) * cost
                 # first part
                 hmat[j][k] += sx2 * sy2 * (sx2 - sy2) * (xxo * sin2t - yyo * cos2t)
-                hmat[j][k] *= model / (sx**4 * sy**4)
+                hmat[j][k] *= model / (sx**4 * sy**4) * per_deg
                 # k += 1
             j += 1
 
@@ -533,7 +538,7 @@ def hessian(pars, x, y):
                     * (sx2 - sy2)
                     * (-x * cos2t + xo * cos2t - y * sin2t + yo * sin2t)
                 )
-                hmat[j][k] *= model / (sx**4 * sy**4)
+                hmat[j][k] *= model / (sx**4 * sy**4) * per_deg
                 # k += 1
             j += 1
 
@@ -571,7 +576,7 @@ def hessian(pars, x, y):
                 # H(sx,t)/G =  (-2.0*sx**2*sy**2 + 1.0*(-sx**2 + sy**2)*((x - xo)*cos(t) + (y - yo)*sin(t))**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(sx**5*sy**2)
                 hmat[j][k] = -2 * sx2 * sy2 + (sy2 - sx2) * (xcos + ysin) ** 2
                 hmat[j][k] *= (xsin - ycos) * (xcos + ysin)
-                hmat[j][k] *= model / (sx**5 * sy**2)
+                hmat[j][k] *= model / (sx**5 * sy**2) * per_deg
                 # k += 1
             j += 1
 
@@ -605,7 +610,7 @@ def hessian(pars, x, y):
                 # H(sy,t)/G =  (2.0*sx**2*sy**2 + 1.0*(-sx**2 + sy**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(sx**2*sy**5)
                 hmat[j][k] = 2 * sx2 * sy2 + (sy2 - sx2) * (xsin - ycos) ** 2
                 hmat[j][k] *= (xsin - ycos) * (xcos + ysin)
-                hmat[j][k] *= model / (sx**2 * sy**5)
+                hmat[j][k] *= model / (sx**2 * sy**5) * per_deg
                 # k += 1
             j += 1
 
@@ -638,7 +643,7 @@ def hessian(pars, x, y):
                 (xcos + ysin) ** 2 - (xsin - ycos) ** 2
             )
             hmat[j][k] += (sx2 - sy2) ** 2 * (xsin - ycos) ** 2 * (xcos + ysin) ** 2
-            hmat[j][k] *= model / (sx**4 * sy**4)
+            hmat[j][k] *= model / (sx**4 * sy**4) * per_deg**2
             # j += 1
 
         # save the number of variables for the next iteration
