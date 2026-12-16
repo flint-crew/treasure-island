@@ -4,7 +4,10 @@ Test fitting.py
 """
 import lmfit
 import numpy as np
+from astropy.io import fits
 from AegeanTools import fitting
+from AegeanTools.models import ComponentSource
+from AegeanTools.wcs_helpers import WCSHelper
 
 __author__ = 'Paul Hancock'
 
@@ -267,6 +270,33 @@ def test_covar_errors_components():
             err, expected = both[prefix + p].stderr, alone['c0_' + p].stderr
             if not np.isclose(err, expected, rtol=1e-3):
                 raise AssertionError(f"{prefix + p}: {err} != {expected}")
+
+
+def test_pa_error_all_angles():
+    """
+    The error on the position angle must not depend on the angle, also where the
+    position angle goes from 360 back to 0 degrees
+    """
+    pix = 2 / 3600
+    header = fits.Header()
+    header.update(
+        CTYPE1='RA---SIN', CRVAL1=180.0, CRPIX1=20, CDELT1=-pix, CUNIT1='deg',
+        CTYPE2='DEC--SIN', CRVAL2=0.0, CRPIX2=20, CDELT2=pix, CUNIT2='deg',
+        BMAJ=5 * pix, BMIN=5 * pix, BPA=0.0,
+    )
+    helper = WCSHelper.from_header(header)
+    for theta in np.arange(-179.5, 180):
+        model = make_elongated_model(theta=theta)
+        for p in model:
+            model[p].stderr = 0.1
+        model['c0_theta'].stderr = 2
+        source = ComponentSource()
+        source.source = 0
+        source.a, source.b, source.peak_flux, source.int_flux = 4, 2, 1, 1
+        source = fitting.errors(source, model, helper)
+        # the pixels are square, so a degree in the image is a degree on the sky
+        if not np.isclose(source.err_pa, 2, rtol=1e-3):
+            raise AssertionError(f"theta={theta}: err_pa is {source.err_pa}, not 2")
 
 
 if __name__ == "__main__":

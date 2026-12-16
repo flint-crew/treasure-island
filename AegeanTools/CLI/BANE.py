@@ -5,7 +5,7 @@ import configargparse
 import multiprocessing
 import os
 
-from AegeanTools import BANE, __citation__
+from AegeanTools import BANE, __citation__, __version__
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
@@ -114,7 +114,7 @@ def main():
     # Get the BANE logger.
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is BANE {0}-({1})".format(BANE.__version__, BANE.__date__))
+    logger.info("This is BANE {0}".format(__version__))
 
     if not os.path.exists(options.image):
         logger.error("File not found: {0} ".format(options.image))

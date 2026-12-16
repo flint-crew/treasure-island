@@ -9,7 +9,7 @@ import pytest
 from astropy.io import fits
 from scipy.interpolate import RegularGridInterpolator
 
-from AegeanTools import BANE
+from AegeanTools import BANE, __version__
 
 __author__ = "Paul Hancock"
 
@@ -136,18 +136,43 @@ def test_slice():
     Test the BANE will give correct results when run with the slice option
     """
     fname = "tests/test_files/1904-66_SIN_3d.fits"
-    # don't crash and die
-    try:
-        for index in [0, 1, 2]:
-            BANE.filter_image(fname, out_base=None, nslice=1, cube_index=0)
-    except Exception as e:
-        raise AssertionError("Error on cube_index {0}:\n{1}".format(index, e))
+    cube = fits.getdata(fname)
+    for index in [0, 1, 2]:
+        found = BANE.filter_image(fname, out_base=None, cube_index=index)
+        # the maps must be the same as those of an image of only this slice
+        fits.writeto("slice.fits", cube[index], fits.getheader(fname), overwrite=True)
+        expected = BANE.filter_image("slice.fits", out_base=None)
+        os.remove("slice.fits")
+        if not np.array_equal(found, expected, equal_nan=True):
+            raise AssertionError(f"the maps are wrong for cube_index={index}")
 
     # die niecely when using an invalid cube_index
     try:
         BANE.filter_image(fname, out_base=None, nslice=1, cube_index=3)
     except Exception as e:
         raise AssertionError("BANE didn't die safely with cube_index=3")
+
+
+def test_compressed_maps():
+    """The compressed files must contain the values of the maps at the grid points"""
+    fname = "tests/test_files/1904-66_SIN.fits"
+    maps = BANE.filter_image(fname, "dlme", step_size=(8, 8), compressed=True)
+    for name, expected in zip(["bkg", "rms"], maps):
+        # the last row and column are copies of the edges of the map
+        found = fits.getdata(f"dlme_{name}.fits")[:-1, :-1]
+        os.remove(f"dlme_{name}.fits")
+        if not np.allclose(found, expected[::8, ::8], equal_nan=True):
+            raise AssertionError(f"the compressed {name} map is wrong")
+
+
+def test_version_in_header():
+    """The maps must say which version of the package made them"""
+    BANE.filter_image("tests/test_files/1904-66_SIN.fits", "dlme")
+    for name in ["bkg", "rms"]:
+        history = fits.getheader(f"dlme_{name}.fits")["HISTORY"]
+        os.remove(f"dlme_{name}.fits")
+        if history[-1] != f"BANE {__version__}":
+            raise AssertionError(f"wrong version in the header: {history[-1]}")
 
 
 def test_quantitative():

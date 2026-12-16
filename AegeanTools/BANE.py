@@ -17,12 +17,11 @@ from numba import njit
 
 from AegeanTools.logging import logger
 
+from . import __version__
 from .fits_tools import compress
 
 
 __author__ = "Paul Hancock"
-__version__ = "v1.10.1"
-__date__ = "2024-12-09"
 
 # NaNs have to be compared correctly, so only some of the fastmath options are safe
 @njit(nogil=True, fastmath={"reassoc", "nsz", "contract"})
@@ -424,7 +423,7 @@ def filter_image(
 
     if out_base is not None:
         # add a comment to the fits header
-        header["HISTORY"] = "BANE {0}-({1})".format(__version__, __date__)
+        header["HISTORY"] = "BANE {0}".format(__version__)
 
         bkg_out = "_".join([os.path.expanduser(out_base), "bkg.fits"])
         rms_out = "_".join([os.path.expanduser(out_base), "rms.fits"])

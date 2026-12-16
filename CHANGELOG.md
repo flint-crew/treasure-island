@@ -7,6 +7,7 @@ BANE
 - The sigma clipping is several times faster, with the same results. BANE now needs numba, which was already a required dependency
 - BANE now uses threads instead of processes, with the same results. It is faster, uses less memory, and can no longer hang on a worker. The image is not divided into stripes anymore, so `--stripes` is ignored
 - Fix images that are stored as scaled integers (`BSCALE`/`BZERO`/`BLANK`), which caused a crash
+- BANE now uses the version of the package, in its log and in the `HISTORY` of the maps, instead of its own version and date
 
 Aegean
 - Fix a crash with recent versions of numpy when the covariance matrix of a fit is singular [#231](https://github.com/PaulHancock/Aegean/issues/231)
