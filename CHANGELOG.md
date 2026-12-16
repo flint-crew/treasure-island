@@ -5,6 +5,8 @@ BANE
 - Fix BANE hanging when there are more stripes than cores [#213](https://github.com/PaulHancock/Aegean/issues/213) [#227](https://github.com/PaulHancock/Aegean/issues/227), or when workers reach the barriers at different times
 - BANE now stops with an error when a worker fails, instead of hanging [#223](https://github.com/PaulHancock/Aegean/issues/223)
 - The sigma clipping is several times faster, with the same results. BANE now needs numba, which was already a required dependency
+- BANE now uses threads instead of processes, with the same results. It is faster, uses less memory, and can no longer hang on a worker. The image is not divided into stripes anymore, so `--stripes` is ignored
+- Fix images that are stored as scaled integers (`BSCALE`/`BZERO`/`BLANK`), which caused a crash
 
 Aegean
 - Fix a crash with recent versions of numpy when the covariance matrix of a fit is singular [#231](https://github.com/PaulHancock/Aegean/issues/231)

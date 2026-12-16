@@ -46,7 +46,11 @@ def main():
         help="Number of cores to use. " "Default = all available.",
     )
     group1.add_argument(
-        "--stripes", dest="stripes", type=int, default=None, help="Number of slices."
+        "--stripes",
+        dest="stripes",
+        type=int,
+        default=None,
+        help="Not used anymore, and will be ignored.",
     )
     group1.add_argument(
         "--slice",
@@ -94,7 +98,6 @@ def main():
         step_size=None,
         box_size=None,
         cores=multiprocessing.cpu_count(),
-        stripes=multiprocessing.cpu_count() - 1,
         debug=False,
     )
 
@@ -129,12 +132,6 @@ def main():
             )
             logger.error("Not running")
             return 1
-
-    if options.cores <= options.stripes:
-        logger.warning(
-            f"Adjusting --stripes {options.stripes} -> {options.cores-1} to avoid hanging your system"
-        )
-        options.stripes = options.cores - 1
 
     BANE.filter_image(
         im_name=options.image,

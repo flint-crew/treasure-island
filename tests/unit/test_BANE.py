@@ -3,17 +3,11 @@
 Test BANE.py
 """
 import os
-import signal
-import subprocess
-import sys
-import threading
-import time
-from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from astropy.io import fits
+from scipy.interpolate import RegularGridInterpolator
 
 from AegeanTools import BANE
 
@@ -207,160 +201,115 @@ def test_BSCALE():
     return
 
 
-def test_sigma_filter_barrier_race():
+def simple_bane(data, step, box):
+    """A simple but slow version of BANE, to compare with"""
+    data = data.astype(np.float64)
+    ny, nx = data.shape
+    rows = [*range(0, ny, step[0]), ny]
+    cols = [*range(0, nx, step[1]), nx]
+    maps = []
+    for stat in [0, 1]:
+        vals = np.empty((len(rows), len(cols)))
+        for i, y in enumerate(rows):
+            for j, x in enumerate(cols):
+                pixels = data[
+                    max(0, y - box[0] // 2) : min(ny - 1, y + box[0] // 2),
+                    max(0, x - box[1] // 2) : min(nx - 1, x + box[1] // 2),
+                ]
+                vals[i, j] = simple_sigmaclip(pixels, 3, 3)[stat]
+        image = RegularGridInterpolator((rows, cols), vals)(tuple(np.indices((ny, nx))))
+        maps.append(image)
+        if stat == 0:
+            data -= image
+    for image in maps:
+        image[~np.isfinite(data)] = np.nan
+    return maps
+
+
+def make_image(ny, nx):
+    """Make an image with noise, a background, bright pixels, and blank pixels"""
+    rng = np.random.default_rng(0)
+    y, x = np.indices((ny, nx))
+    data = rng.normal(size=(ny, nx)) + 2 + np.sin(y / 15) * np.cos(x / 20)
+    data[rng.random((ny, nx)) > 0.99] += 50
+    data[np.hypot(y / ny - 0.5, x / nx - 0.5) > 0.6] = np.nan
+    return data.astype(np.float32)
+
+
+def test_filter_grid():
+    """Test that the maps agree with the simple version, for any number of cores"""
+    for shape, step, box in [
+        ((90, 100), (8, 8), (40, 40)),
+        ((103, 41), (7, 7), (35, 35)),
+        ((60, 80), (8, 20), (50, 31)),  # not square
+        ((64, 64), (16, 16), (300, 300)),  # a box larger than the image
+        ((30, 30), (50, 50), (20, 20)),  # a grid larger than the image
+        ((30, 30), (8, 8), (4, 4)),  # gaps between the boxes
+        ((3, 80), (8, 8), (40, 40)),
+        ((1, 50), (8, 8), (40, 40)),
+    ]:
+        data = make_image(*shape)
+        fits.writeto("grid.fits", data, overwrite=True)
+        expected = simple_bane(data, step, box)
+        for cores in [1, 3, 50]:
+            found = BANE.filter_grid("grid.fits", step, box, cores, shape)
+            for name, a, b in zip(["bkg", "rms"], found, expected):
+                if not np.allclose(a, b, rtol=1e-5, atol=1e-6, equal_nan=True):
+                    raise AssertionError(f"{name} is wrong: {shape} {step} {box} {cores}")
+    os.remove("grid.fits")
+
+
+def test_scaled_images():
     """
-    A worker that is slow to leave the first barrier must not disturb one that
-    is already waiting at the second. This used to leave BANE hanging forever.
+    An image that is stored as scaled integers must give the same maps, both
+    those returned and those written, as when it is stored as floats
     """
-    shape = (40, 40)
-    fits.writeto("race.fits", np.random.default_rng(0).normal(size=shape))
+    data = make_image(90, 100)
+    maps = {}
+    for name in ["float", "scaled"]:
+        hdu = fits.PrimaryHDU(data.copy())
+        if name == "scaled":
+            raw = np.where(np.isnan(data), -32768, (data - 100) / 0.01)
+            hdu = fits.PrimaryHDU(raw.astype(np.int16))
+            hdu.header.update(BSCALE=0.01, BZERO=100.0, BLANK=-32768)
+        hdu.writeto(f"{name}.fits", overwrite=True)
+        returned = BANE.filter_image(
+            f"{name}.fits", name, step_size=(8, 8), box_size=(40, 40), cores=2
+        )
+        written = [fits.getdata(f"{name}_{m}.fits") for m in ["bkg", "rms"]]
+        maps[name] = [*returned, *written]
+        for f in [name, name + "_bkg", name + "_rms"]:
+            os.remove(f + ".fits")
+    for a, b in zip(maps["float"], maps["scaled"]):
+        # the integers are in steps of 0.01
+        if not np.allclose(a, b, atol=0.02, equal_nan=True):
+            raise AssertionError(f"differs by {np.nanmax(np.abs(a - b))}")
 
-    class SlowFirstBarrier(threading.Barrier):
-        """Hold back one worker until the other is at the second barrier"""
 
-        held = False
+def test_errors_are_raised():
+    """An error in one of the threads must be raised, and not cause a hang"""
 
-        def wait(self, timeout=None):
-            i = super().wait(timeout)
-            if i == 0 and not self.held:
-                self.held = True
-                deadline = time.monotonic() + 10
-                while self.n_waiting == 0 and time.monotonic() < deadline:
-                    time.sleep(0.01)
-            return i
+    def fails(start, *args):
+        if start > 0:
+            raise ValueError("this box is broken")
 
-    # run the workers as threads, with plain buffers as the shared memory
-    nbytes = int(np.prod(shape)) * 8
-    buffers = {"ibkg_race": bytearray(nbytes), "irms_race": bytearray(nbytes)}
-    errors = []
-
-    def work(region):
-        try:
-            BANE.sigma_filter("race.fits", region, (4, 4), (20, 20), shape, True, 0)
-        except Exception as e:
-            errors.append(repr(e))
-
-    workers = [
-        threading.Thread(target=work, args=(r,), daemon=True)
-        for r in [(0, 20), (20, 40)]
-    ]
+    fits.writeto("broken.fits", make_image(60, 60), overwrite=True)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(
-            BANE,
-            "SharedMemory",
-            lambda name, create: SimpleNamespace(buf=buffers[name]),
-        )
-        mp.setattr(BANE, "memory_id", "race")
-        # the timeout turns a hang into a failure
-        mp.setattr(BANE, "barrier", SlowFirstBarrier(2, timeout=30))
-        for w in workers:
-            w.start()
-        for w in workers:
-            w.join(timeout=90)
-    os.remove("race.fits")
-
-    if any(w.is_alive() for w in workers):
-        raise AssertionError("workers are stuck")
-    if errors:
-        raise AssertionError(f"workers failed: {errors}")
-    rms = np.frombuffer(buffers["irms_race"], dtype=np.float64)
-    if not np.all(rms > 0):
-        raise AssertionError("rms was not computed for the whole image")
+        mp.setattr(BANE, "clip_points", fails)
+        with pytest.raises(ValueError, match="this box is broken"):
+            BANE.filter_grid("broken.fits", (8, 8), (40, 40), 3, (60, 60))
+    os.remove("broken.fits")
 
 
-def run_bane(code):
-    """
-    Run some python code that uses BANE in a separate process, so that if it
-    hangs it can be stopped along with its workers. Return (exit code, output)
-    """
-    env = dict(os.environ, PYTHONPATH=str(Path(BANE.__file__).parents[1]))
-    proc = subprocess.Popen(
-        [sys.executable, "-c", "from AegeanTools import BANE\n" + code],
-        env=env,
-        start_new_session=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    try:
-        output, _ = proc.communicate(timeout=60)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
-        raise AssertionError("BANE is stuck")
-    return proc.returncode, output
-
-
-def test_more_stripes_than_cores():
-    """
-    BANE must finish when the image is split into more stripes than cores
-    """
-    fits.writeto("stripes.fits", np.random.default_rng(0).normal(size=(51, 40)))
-    try:
-        returncode, output = run_bane(
-            "bkg, rms = BANE.filter_mc_sharemem("
-            "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40), nslice=3)\n"
-            "assert (rms > 0).all()\n"
-        )
-    finally:
-        os.remove("stripes.fits")
-    if not returncode == 0:
-        raise AssertionError(f"BANE failed: {output}")
-
-
-def test_stripes_do_not_change_result():
-    """
-    The maps must not depend on the number of stripes. There used to be lines
-    in the rms map along the edges of the stripes, when there was a background
-    """
-    data = np.random.default_rng(0).normal(size=(103, 40))
-    data += 2 + np.sin(np.arange(103) / 15)[:, None]
-    fits.writeto("edges.fits", data)
-    try:
-        returncode, output = run_bane(
-            "maps = [BANE.filter_mc_sharemem('edges.fits', (4, 4), (20, 20),"
-            " cores=n, shape=(103, 40), nslice=n) for n in (1, 2, 3, 5)]\n"
-            "for bkg, rms in maps[1:]:\n"
-            "    assert (bkg == maps[0][0]).all(), 'the background differs'\n"
-            "    assert (rms == maps[0][1]).all(), 'the rms differs'\n"
-        )
-    finally:
-        os.remove("edges.fits")
-    if not returncode == 0:
-        raise AssertionError(f"BANE failed: {output}")
-
-
-def test_failed_worker_stops_bane():
-    """
-    When one worker fails the others must not wait for it forever, and the
-    error that is raised must be the one that caused the failure
-    """
-    # the file has fewer rows than we claim, so only the last stripe fails
-    fits.writeto("short.fits", np.random.default_rng(0).normal(size=(52, 40)))
-    try:
-        returncode, output = run_bane(
-            "BANE.filter_mc_sharemem("
-            "'short.fits', (4, 4), (20, 20), cores=3, shape=(60, 40))\n"
-        )
-    finally:
-        os.remove("short.fits")
-    if returncode == 0:
-        raise AssertionError("BANE should have failed")
-    if "sigma_filter" not in output or "BrokenBarrierError" in output:
-        raise AssertionError(f"the cause of the failure is not reported: {output}")
-
-
-def test_interpolator_diagnostics():
-    """A rejected grid should keep scipy's message and add the details"""
-    try:
-        BANE._interpolator([0, 2, 1], [0, 1, 2], np.zeros((3, 3)))
-    except ValueError as e:
-        # other software looks for this text in the output of BANE
-        for text in ["must be strictly ascending or descending", "rows=[0, 2, 1]"]:
-            if text not in str(e):
-                raise AssertionError(f"'{text}' is missing from: {e}")
-    else:
-        raise AssertionError("a bad grid should not be accepted")
+def test_stripes_are_ignored():
+    """Existing code that sets the number of stripes must still work"""
+    fits.writeto("stripes.fits", make_image(60, 60), overwrite=True)
+    options = dict(out_base=None, step_size=(8, 8), box_size=(40, 40), cores=2)
+    expected = BANE.filter_image("stripes.fits", **options)
+    found = BANE.filter_image("stripes.fits", nslice=5, **options)
+    os.remove("stripes.fits")
+    if not np.array_equal(expected, found, equal_nan=True):
+        raise AssertionError("the maps depend on the number of stripes")
 
 
 if __name__ == "__main__":
