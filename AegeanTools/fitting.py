@@ -921,6 +921,14 @@ def errors(source, model, wcshelper):
     theta = model[prefix + "theta"].value
     err_theta = model[prefix + "theta"].stderr
 
+    # if the errors could not be calculated then they are all -1 as well
+    if model[prefix + "amp"].vary and not np.isfinite(err_amp):
+        source.flags |= flags.FITERR
+        source.err_peak_flux = source.err_a = source.err_b = ERR_MASK
+        source.err_pa = source.err_ra = source.err_dec = ERR_MASK
+        source.err_int_flux = ERR_MASK
+        return source
+
     source.err_peak_flux = err_amp
     pix_errs = [err_xo, err_yo, err_sx, err_sy, err_theta]
 
@@ -1345,7 +1353,8 @@ def covar_errors(params, data, errs, B, C=None):
             covar = inv(covar)
             onesigma = np.sqrt(np.diag(covar))
         except (np.linalg.LinAlgError, ValueError):
-            onesigma = [-2] * len(mask[0])
+            # the errors are unknown, which becomes an error of -1 later on
+            onesigma = [np.nan] * len(params)
             covar = None
 
     # onesigma has the errors of all the components, one after the other

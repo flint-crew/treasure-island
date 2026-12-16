@@ -9,10 +9,11 @@ import os
 from copy import deepcopy
 
 import numpy as np
+import pytest
 from astropy.io import fits
 from astropy.wcs import WCS
 
-from AegeanTools import models
+from AegeanTools import fitting, flags, models
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanError
 from AegeanTools.logging import logger
@@ -534,6 +535,33 @@ def simulate_sources(pa, n=12, spacing=60, peak=60, a=10, b=6):
             xy.append((x0, y0))
     fits.writeto("simulated.fits", image, header, overwrite=True)
     return "simulated.fits", WCS(header).all_pix2world(xy, 0)
+
+
+def test_unknown_errors():
+    """
+    If the covariance matrix can't be inverted then all the uncertainties must be
+    -1 and the source flagged, as there is nothing to calculate them from
+    """
+
+    def singular(*args, **kwargs):
+        raise np.linalg.LinAlgError("singular matrix")
+
+    filename, _ = simulate_sources(20, n=1)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fitting, "inv", singular)
+        found = sf.SourceFinder().find_sources_in_image(
+            filename, rms=1.0, bkg=0.0, innerclip=10, outerclip=5, docov=False, cores=1
+        )
+    os.remove(filename)
+    if len(found) < 1:
+        raise AssertionError("the source was not found")
+    for s in found:
+        for name in ["ra", "dec", "peak_flux", "int_flux", "a", "b", "pa"]:
+            err = getattr(s, "err_" + name)
+            if not err == -1:
+                raise AssertionError(f"err_{name} is {err}, not -1")
+        if not s.flags & flags.FITERR:
+            raise AssertionError("the source is not flagged")
 
 
 def test_errors_match_scatter():

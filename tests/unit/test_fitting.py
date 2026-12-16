@@ -177,7 +177,7 @@ def test_bias_correct():
 
 def test_covar_errors_singular():
     """
-    A singular covariance matrix should give placeholder errors, not a crash
+    A singular covariance matrix should give unknown errors (nan), not a crash
     """
     # A component far outside the image makes no difference to any pixel, so
     # all its derivatives are zero and the covariance matrix can't be inverted
@@ -188,7 +188,7 @@ def test_covar_errors_singular():
             model, np.ones((10, 10)), errs=1, B=None, C=C)
         for p in ['amp', 'xo', 'yo']:
             stderr = fitted['c0_' + p].stderr
-            if not stderr == -2:
+            if not np.isnan(stderr):
                 raise AssertionError(f"stderr of {p} is {stderr}")
             fitted['c0_' + p].stderr = None
 

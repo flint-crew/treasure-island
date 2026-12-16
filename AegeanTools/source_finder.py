@@ -737,7 +737,8 @@ class SourceFinder(object):
             # limit the pa to be in (-90,90]
             source.pa = pa_limit(source.pa)
 
-            source.flags = src_flags
+            # keep any flags that were added when calculating the errors
+            source.flags |= src_flags
             # add psf info
             local_beam = self.wcshelper.get_skybeam(source.ra, source.dec)
             if local_beam is not None:
