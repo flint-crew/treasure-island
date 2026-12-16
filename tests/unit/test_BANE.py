@@ -8,6 +8,7 @@ import time
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from astropy.io import fits
 
 from AegeanTools import BANE
@@ -153,7 +154,7 @@ def test_BSCALE():
     return
 
 
-def test_sigma_filter_barrier_race(monkeypatch):
+def test_sigma_filter_barrier_race():
     """
     A worker that is slow to leave the first barrier must not disturb one that
     is already waiting at the second. This used to leave BANE hanging forever.
@@ -178,13 +179,6 @@ def test_sigma_filter_barrier_race(monkeypatch):
     # run the workers as threads, with plain buffers as the shared memory
     nbytes = int(np.prod(shape)) * 8
     buffers = {"ibkg_race": bytearray(nbytes), "irms_race": bytearray(nbytes)}
-    monkeypatch.setattr(
-        BANE, "SharedMemory", lambda name, create: SimpleNamespace(buf=buffers[name])
-    )
-    monkeypatch.setattr(BANE, "memory_id", "race")
-    # the timeout turns a hang into a failure
-    monkeypatch.setattr(BANE, "barrier", SlowFirstBarrier(2, timeout=30))
-
     errors = []
 
     def work(region):
@@ -197,10 +191,20 @@ def test_sigma_filter_barrier_race(monkeypatch):
         threading.Thread(target=work, args=(r,), daemon=True)
         for r in [(0, 20), (20, 40)]
     ]
-    for w in workers:
-        w.start()
-    for w in workers:
-        w.join(timeout=90)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            BANE,
+            "SharedMemory",
+            lambda name, create: SimpleNamespace(buf=buffers[name]),
+        )
+        mp.setattr(BANE, "memory_id", "race")
+        # the timeout turns a hang into a failure
+        mp.setattr(BANE, "barrier", SlowFirstBarrier(2, timeout=30))
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(timeout=90)
+    os.remove("race.fits")
 
     if any(w.is_alive() for w in workers):
         raise AssertionError("workers are stuck")
