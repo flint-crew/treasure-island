@@ -885,7 +885,8 @@ def errors(source, model, wcshelper):
     Parameters
     ----------
     source : :class:`AegeanTools.models.SimpleSource`
-        The source which was fit.
+        The source which was fit. The a/b of the source must correspond to the
+        sx/sy of the model, even if a<b.
 
     model : lmfit.Parameters
         The model which was fit.
@@ -949,20 +950,14 @@ def errors(source, model, wcshelper):
         source.err_ra = source.err_dec = -1
 
     if model[prefix + "theta"].vary and np.isfinite(err_theta):
-        # pa error
-        off1 = wcshelper.pix2sky(
-            [xo + sx * np.cos(np.radians(theta)), yo + sy * np.sin(np.radians(theta))]
-        )
-        off2 = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + err_theta)),
-                yo + sy * np.sin(np.radians(theta + err_theta)),
-            ]
-        )
-        source.err_pa = abs(
-            bear(ref[0], ref[1], off1[0], off1[1])
-            - bear(ref[0], ref[1], off2[0], off2[1])
-        )
+        # pa error, using the change in pa for a change in theta of 1 degree
+        pa = []
+        for t in np.radians([theta, theta + 1]):
+            end = wcshelper.pix2sky([xo + sx * np.cos(t), yo + sx * np.sin(t)])
+            pa.append(bear(ref[0], ref[1], end[0], end[1]))
+        # the two values can be on either side of 360 -> 0 degrees
+        dpa = abs((pa[1] - pa[0] + 180) % 360 - 180)
+        source.err_pa = err_theta * dpa
     else:
         source.err_pa = ERR_MASK
 
@@ -971,47 +966,30 @@ def errors(source, model, wcshelper):
         and model[prefix + "sy"].vary
         and all(np.isfinite([err_sx, err_sy]))
     ):
-        # major axis error
-        ref = wcshelper.pix2sky(
-            [xo + sx * np.cos(np.radians(theta)), yo + sy * np.sin(np.radians(theta))]
-        )
-        offset = wcshelper.pix2sky(
-            [
-                xo + (sx + err_sx) * np.cos(np.radians(theta)),
-                yo + sy * np.sin(np.radians(theta)),
-            ]
-        )
-        source.err_a = gcd(ref[0], ref[1], offset[0], offset[1]) * 3600
-
-        # minor axis error
-        ref = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + 90)),
-                yo + sy * np.sin(np.radians(theta + 90)),
-            ]
-        )
-        offset = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + 90)),
-                yo + (sy + err_sy) * np.sin(np.radians(theta + 90)),
-            ]
-        )
-        source.err_b = gcd(ref[0], ref[1], offset[0], offset[1]) * 3600
+        # a/b are FWHMs in arcsec whereas sx/sy are sigmas in pixels, but they
+        # have the same fractional errors
+        source.err_a = source.a * err_sx / sx
+        source.err_b = source.b * err_sy / sy
     else:
         source.err_a = source.err_b = ERR_MASK
 
-    sqerr = 0
-    sqerr += (
-        (source.err_peak_flux / source.peak_flux) ** 2
-        if source.err_peak_flux > 0
-        else 0
-    )
-    sqerr += (source.err_a / source.a) ** 2 if source.err_a > 0 else 0
-    sqerr += (source.err_b / source.b) ** 2 if source.err_b > 0 else 0
-    if sqerr == 0:
-        source.err_int_flux = ERR_MASK
+    # The integrated flux is proportional to amp*sx*sy, so combine their
+    # fractional errors. This has to include the correlations, as a fit with a
+    # peak that is too high has a size that is too small and vice versa.
+    fitted = [prefix + p for p in ["amp", "sx", "sy"] if model[prefix + p].vary]
+    variance = 0
+    for p in fitted:
+        for q in fitted:
+            correlation = 1 if p == q else (model[p].correl or {}).get(q, 0)
+            variance += (
+                correlation
+                * (model[p].stderr / model[p].value)
+                * (model[q].stderr / model[q].value)
+            )
+    if variance > 0:
+        source.err_int_flux = abs(source.int_flux) * np.sqrt(variance)
     else:
-        source.err_int_flux = abs(source.int_flux * np.sqrt(sqerr))
+        source.err_int_flux = ERR_MASK
 
     return source
 
@@ -1321,7 +1299,8 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
 def covar_errors(params, data, errs, B, C=None):
     r"""
     Take a set of parameters that were fit with lmfit, and replace the errors
-    with the 1\sigma errors calculated using the covariance matrix.
+    with the 1\sigma errors calculated using the covariance matrix. The
+    correlations between the parameters are replaced as well.
 
 
     Parameters
@@ -1354,7 +1333,8 @@ def covar_errors(params, data, errs, B, C=None):
         try:
             J = lmfit_jacobian(params, mask[0], mask[1], errs=errs)
             covar = np.transpose(J).dot(inv(C)).dot(J)
-            onesigma = np.sqrt(np.diag(inv(covar)))
+            covar = inv(covar)
+            onesigma = np.sqrt(np.diag(covar))
         except (np.linalg.LinAlgError, ValueError):
             C = None
 
@@ -1362,17 +1342,27 @@ def covar_errors(params, data, errs, B, C=None):
         try:
             J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
             covar = np.transpose(J).dot(J)
-            onesigma = np.sqrt(np.diag(inv(covar)))
+            covar = inv(covar)
+            onesigma = np.sqrt(np.diag(covar))
         except (np.linalg.LinAlgError, ValueError):
             onesigma = [-2] * len(mask[0])
+            covar = None
 
     # onesigma has the errors of all the components, one after the other
-    j = 0
-    for i in range(int(params["components"].value)):
-        prefix = "c{0}_".format(i)
-        for p in ["amp", "xo", "yo", "sx", "sy", "theta"]:
-            if params[prefix + p].vary:
-                params[prefix + p].stderr = onesigma[j]
-                j += 1
+    fitted = [
+        f"c{i}_{p}"
+        for i in range(int(params["components"].value))
+        for p in ["amp", "xo", "yo", "sx", "sy", "theta"]
+        if params[f"c{i}_{p}"].vary
+    ]
+    for j, p in enumerate(fitted):
+        params[p].stderr = onesigma[j]
+        params[p].correl = None
+        if covar is not None:
+            params[p].correl = {
+                q: covar[j, k] / (onesigma[j] * onesigma[k])
+                for k, q in enumerate(fitted)
+                if k != j
+            }
 
     return params

@@ -712,11 +712,6 @@ class SourceFinder(object):
             )
             source.a *= 3600  # arcseconds
             source.b *= 3600
-            # force a>=b
-            fix_shape(source)
-            # limit the pa to be in (-90,90]
-            source.pa = pa_limit(source.pa)
-
             # if one of these values are nan then there has been some problem
             # with the WCS handling
             if not all(
@@ -736,6 +731,11 @@ class SourceFinder(object):
 
             # Calculate errors for params that were fit (as well as int_flux)
             errors(source, model, self.wcshelper)
+
+            # force a>=b, after calculating their errors so that those are swapped too
+            fix_shape(source)
+            # limit the pa to be in (-90,90]
+            source.pa = pa_limit(source.pa)
 
             source.flags = src_flags
             # add psf info
