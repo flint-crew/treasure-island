@@ -3,8 +3,12 @@
 Test BANE.py
 """
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -213,6 +217,36 @@ def test_sigma_filter_barrier_race():
     rms = np.frombuffer(buffers["irms_race"], dtype=np.float64)
     if not np.all(rms > 0):
         raise AssertionError("rms was not computed for the whole image")
+
+
+def test_more_stripes_than_cores():
+    """
+    BANE must finish when the image is split into more stripes than cores,
+    which happens when the cores don't divide the image height evenly
+    """
+    # 51 rows over 2 cores gives stripes of 25, 25 and 1 rows
+    fits.writeto("stripes.fits", np.random.default_rng(0).normal(size=(51, 40)))
+    code = (
+        "from AegeanTools import BANE\n"
+        "bkg, rms = BANE.filter_mc_sharemem("
+        "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40))\n"
+        "assert (rms > 0).all()\n"
+    )
+    # use a separate process, so that a hang can be stopped along with its workers
+    env = dict(os.environ, PYTHONPATH=str(Path(BANE.__file__).parents[1]))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code], env=env, start_new_session=True
+    )
+    try:
+        returncode = proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise AssertionError("BANE is stuck")
+    finally:
+        os.remove("stripes.fits")
+    if not returncode == 0:
+        raise AssertionError(f"BANE failed with exit code {returncode}")
 
 
 if __name__ == "__main__":

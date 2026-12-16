@@ -369,6 +369,13 @@ def filter_mc_sharemem(
         ymins = [0]
         ymaxs = [img_y]
 
+    # The stripes wait for each other at a barrier, so they must all run at the
+    # same time. Rounding can give more stripes than cores, so start one process
+    # per stripe: with any fewer, BANE would wait forever.
+    nprocs = len(ymaxs)
+    if nprocs > cores:
+        logger.info("using {0} processes, one for each stripe".format(nprocs))
+
     logger.debug("ymins {0}".format(ymins))
     logger.debug("ymaxs {0}".format(ymaxs))
 
@@ -394,9 +401,9 @@ def filter_mc_sharemem(
         if sys.platform.startswith("linux"):
             method = "fork"
         ctx = multiprocessing.get_context(method)
-        barrier = ctx.Barrier(parties=len(ymaxs))
+        barrier = ctx.Barrier(parties=nprocs)
         pool = ctx.Pool(
-            processes=cores,
+            processes=nprocs,
             maxtasksperchild=1,
             initializer=init,
             initargs=(barrier, memory_id),
