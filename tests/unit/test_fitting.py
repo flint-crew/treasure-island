@@ -232,6 +232,29 @@ def test_fit_finds_theta():
         raise AssertionError(f"largest residual {np.max(np.abs(model - data))}")
 
 
+def test_covar_errors_components():
+    """Each component must get its own errors, not those of the first one"""
+    pars = ['amp', 'xo', 'yo', 'sx', 'sy', 'theta']
+    bright = make_elongated_model(amp=100, xo=20)
+    faint = make_elongated_model(amp=10, xo=60, prefix='c1_')
+    both = bright.copy()
+    for p in pars:
+        both.add(faint['c1_' + p])
+    both['components'].value = 2
+    data = np.ones((81, 41))
+
+    # they are too far apart to affect each other, so the errors should be the
+    # same as when each of them is on its own
+    both = fitting.covar_errors(both, data, errs=1, B=None)
+    for prefix, amp, xo in [('c0_', 100, 20), ('c1_', 10, 60)]:
+        alone = make_elongated_model(amp=amp, xo=xo)
+        alone = fitting.covar_errors(alone, data, errs=1, B=None)
+        for p in pars:
+            err, expected = both[prefix + p].stderr, alone['c0_' + p].stderr
+            if not np.isclose(err, expected, rtol=1e-3):
+                raise AssertionError(f"{prefix + p}: {err} != {expected}")
+
+
 if __name__ == "__main__":
     # introspect and run all the functions starting with 'test'
     for f in dir():
