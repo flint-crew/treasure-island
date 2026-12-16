@@ -244,19 +244,39 @@ def run_bane(code):
 
 def test_more_stripes_than_cores():
     """
-    BANE must finish when the image is split into more stripes than cores,
-    which happens when the cores don't divide the image height evenly
+    BANE must finish when the image is split into more stripes than cores
     """
-    # 51 rows over 2 cores gives stripes of 25, 25 and 1 rows
     fits.writeto("stripes.fits", np.random.default_rng(0).normal(size=(51, 40)))
     try:
         returncode, output = run_bane(
             "bkg, rms = BANE.filter_mc_sharemem("
-            "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40))\n"
+            "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40), nslice=3)\n"
             "assert (rms > 0).all()\n"
         )
     finally:
         os.remove("stripes.fits")
+    if not returncode == 0:
+        raise AssertionError(f"BANE failed: {output}")
+
+
+def test_stripes_do_not_change_result():
+    """
+    The maps must not depend on the number of stripes. There used to be lines
+    in the rms map along the edges of the stripes, when there was a background
+    """
+    data = np.random.default_rng(0).normal(size=(103, 40))
+    data += 2 + np.sin(np.arange(103) / 15)[:, None]
+    fits.writeto("edges.fits", data)
+    try:
+        returncode, output = run_bane(
+            "maps = [BANE.filter_mc_sharemem('edges.fits', (4, 4), (20, 20),"
+            " cores=n, shape=(103, 40), nslice=n) for n in (1, 2, 3, 5)]\n"
+            "for bkg, rms in maps[1:]:\n"
+            "    assert (bkg == maps[0][0]).all(), 'the background differs'\n"
+            "    assert (rms == maps[0][1]).all(), 'the rms differs'\n"
+        )
+    finally:
+        os.remove("edges.fits")
     if not returncode == 0:
         raise AssertionError(f"BANE failed: {output}")
 
@@ -267,7 +287,7 @@ def test_failed_worker_stops_bane():
     error that is raised must be the one that caused the failure
     """
     # the file has fewer rows than we claim, so only the last stripe fails
-    fits.writeto("short.fits", np.random.default_rng(0).normal(size=(50, 40)))
+    fits.writeto("short.fits", np.random.default_rng(0).normal(size=(52, 40)))
     try:
         returncode, output = run_bane(
             "BANE.filter_mc_sharemem("

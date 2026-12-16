@@ -222,8 +222,10 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
 
     # cut out the region of interest plus 1/2 the box size
     # and clip to the image size
+    # (the extra row gives this stripe and the next the same box at their shared
+    # edge, as box() never reaches the last row)
     data_row_min = max(0, ymin - box_size[0] // 2)
-    data_row_max = min(shape[0], ymax + box_size[0] // 2)
+    data_row_max = min(shape[0], ymax + box_size[0] // 2 + 1)
 
     # Figure out how many axes are in the datafile
     NAXIS = fits.getheader(filename)["NAXIS"]
@@ -308,9 +310,10 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     barrier.wait()
 
     logger.debug("background subtraction")
-    data[0 + ymin - data_row_min : data.shape[0] - (data_row_max - ymax), :] -= ibkg[
-        ymin:ymax, :
-    ]
+    # Include the rows outside of our region, which were filled in by the other
+    # workers, as the boxes near the edges use them too. Otherwise the background
+    # in those rows increases the rms along the edges of the stripes.
+    data -= ibkg[data_row_min:data_row_max, :]
     logger.debug(".. done ")
 
     # reset/recycle the vals array
@@ -400,11 +403,12 @@ def filter_mc_sharemem(
     img_y, img_x = shape
 
     logger.info("using {0} cores".format(cores))
-    logger.info("using {0} stripes".format(nslice))
 
     if nslice > 1:
-        # box widths should be multiples of the step_size, and not zero
-        width_y = int(max(img_y / nslice / step_size[1], 1) * step_size[1])
+        # The stripe widths are multiples of the step_size, so that all the stripes
+        # use the same grid and their number doesn't change the result. Round up
+        # so that there are never more stripes than requested.
+        width_y = int(np.ceil(img_y / nslice / step_size[0])) * step_size[0]
 
         # locations of the box edges
         ymins = list(range(0, img_y, width_y))
@@ -415,9 +419,10 @@ def filter_mc_sharemem(
         ymaxs = [img_y]
 
     # The stripes wait for each other at a barrier, so they must all run at the
-    # same time. Rounding can give more stripes than cores, so start one process
-    # per stripe: with any fewer, BANE would wait forever.
+    # same time. Start one process per stripe, even if that is more than the
+    # number of cores: with any fewer, BANE would wait forever.
     nprocs = len(ymaxs)
+    logger.info("using {0} stripes".format(nprocs))
     if nprocs > cores:
         logger.info("using {0} processes, one for each stripe".format(nprocs))
 
