@@ -1,3 +1,13 @@
+### December 16 2026
+
+BANE
+- Fix lines in the rms map along the edges of the stripes [#222](https://github.com/PaulHancock/Aegean/issues/222). **This changes the background and rms maps made with more than one stripe**: they are now the same as with `--stripes 1`, whatever the number of stripes
+- Fix BANE hanging when there are more stripes than cores [#213](https://github.com/PaulHancock/Aegean/issues/213) [#227](https://github.com/PaulHancock/Aegean/issues/227), or when workers reach the barriers at different times
+- BANE now stops with an error when a worker fails, instead of hanging [#223](https://github.com/PaulHancock/Aegean/issues/223)
+
+Aegean
+- Fix a crash with recent versions of numpy when the covariance matrix of a fit is singular [#231](https://github.com/PaulHancock/Aegean/issues/231)
+
 ### December 04 2026
 
 General
