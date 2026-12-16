@@ -9,4 +9,4 @@ RUN apt update && \
     apt-get clean
 
 ARG gitargs=''
-RUN pip install --no-cache-dir git+https://github.com/PaulHancock/Aegean.git${gitargs}
+RUN pip install --no-cache-dir git+https://github.com/flint-crew/treasure-island.git${gitargs}
