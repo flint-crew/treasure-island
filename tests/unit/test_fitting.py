@@ -175,6 +175,20 @@ def test_bias_correct():
     fitting.bias_correct(model, data)
 
 
+def test_fit_keeps_initial_params():
+    """The fit must not change the parameters that it starts from"""
+    x, y = np.indices((41, 41))
+    data = fitting.ntwodgaussian_lmfit(make_elongated_model(amp=10))(x, y)
+    start = make_elongated_model(amp=9, theta=10)
+    start['c0_sx'].min, start['c0_sx'].max = 1, 8
+    before = start.dumps()
+    result, _ = fitting.do_lmfit(data, start)
+    if np.isclose(result.params['c0_amp'].value, 9):
+        raise AssertionError("nothing was fit")
+    if not start.dumps() == before:
+        raise AssertionError("the initial parameters were changed")
+
+
 def test_covar_errors_singular():
     """
     A singular covariance matrix should give unknown errors (nan), not a crash

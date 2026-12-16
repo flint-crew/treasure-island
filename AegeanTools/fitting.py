@@ -3,7 +3,6 @@
 Provide fitting routines and helper functions to Aegean
 """
 
-import copy
 import math
 import lmfit
 import numpy as np
@@ -1253,9 +1252,7 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
     :func:`AegeanTools.fitting.lmfit_jacobian`
 
     """
-    # copy the params so as not to change the initial conditions
-    # in case we want to use them elsewhere
-    params = copy.deepcopy(params)
+    # lmfit makes its own copy of the params, so the initial conditions won't change
     data = np.array(data)
     mask = np.where(np.isfinite(data))
 
