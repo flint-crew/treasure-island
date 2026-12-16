@@ -12,14 +12,16 @@ Programs included:
 
 AegeanTools is built and tested on python 3.10-3.13.
 
-You can install via pip using 
-`pip install git+https://github.com/PaulHancock/Aegean.git` (latest)
-`pip install AegeanTools` (stable)
+This repository is a fork of [PaulHancock/Aegean](https://github.com/PaulHancock/Aegean), with changes that are listed in the [changelog](CHANGELOG.md).
 
-Or you can clone or download the repository and then use `pip install .`
+You can install it via pip using
+`pip install git+https://github.com/flint-crew/treasure-island.git`
 
-You can use a pre-built version of AegeanTools from [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](https://hub.docker.com/r/paulhancock/aegean).
-Use `docker pull paulhancock/aegean` to pull the image.
+Or you can clone the repository and then use `pip install .` (the version number comes from the git tags, so a downloaded zip file won't work).
+
+To build a docker image use `./docker_build.sh` from within the `containers` directory.
+
+`pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
 
 
 ## Help
