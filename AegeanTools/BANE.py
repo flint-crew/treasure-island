@@ -10,11 +10,14 @@ import multiprocessing
 import os
 import platform
 import sys
+import traceback
 import uuid
 from multiprocessing.shared_memory import SharedMemory
+from threading import BrokenBarrierError
 from time import gmtime, strftime
 
 import numpy as np
+import scipy
 from astropy.io import fits
 from scipy.interpolate import RegularGridInterpolator
 
@@ -127,11 +130,53 @@ def _sf2(args):
     # thanks to https://stackoverflow.com/a/16618842/1710603
     try:
         return sigma_filter(*args)
+    except BrokenBarrierError:
+        # Another worker failed and broke the barrier (see below). It raises the
+        # error that matters, so just stop here to avoid hiding that error.
+        logger.debug("stopping because another worker failed")
+        return None
     except Exception as e:
-        import traceback
-
-        logger.warn(e)
+        logger.error(e)
+        # the other workers would wait for this one forever, so tell them to stop
+        barrier.abort()
         raise Exception("".join(traceback.format_exception(*sys.exc_info())))
+
+
+def _interpolator(rows, cols, vals):
+    """
+    Make an interpolator for values on a grid. If scipy rejects the grid then
+    add some details to the error.
+
+    The rows and cols from sigma_filter are always ascending, but on some
+    systems scipy has occasionally rejected them, and accepted them when BANE
+    was run again (upstream Aegean issue 223). The details are there to help
+    find out why.
+
+    Parameters
+    ----------
+    rows, cols : list
+        The grid coordinates.
+
+    vals : numpy.ndarray
+        The values on the grid.
+
+    Returns
+    -------
+    interpolator : scipy.interpolate.RegularGridInterpolator
+    """
+    try:
+        return RegularGridInterpolator((rows, cols), vals)
+    except ValueError as e:
+        try:
+            RegularGridInterpolator((rows, cols), vals)
+            retry = "accepted"
+        except ValueError:
+            retry = "rejected"
+        raise ValueError(
+            f"{e} (the same grid was {retry} on a second try, on {platform.node()} "
+            f"with numpy {np.__version__} and scipy {scipy.__version__}, "
+            f"rows={rows}, cols={cols})"
+        ) from e
 
 
 def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_index):
@@ -252,7 +297,7 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
     irms = np.ndarray(shape, dtype=np.float64, buffer=irms_shm.buf)
 
     logger.debug("Interpolating bkg to sharemem")
-    ifunc = RegularGridInterpolator((rows, cols), vals)
+    ifunc = _interpolator(rows, cols, vals)
     interp_bkg = np.array(ifunc((gr, gc)), dtype=np.float64)
     ibkg[ymin:ymax, :] = interp_bkg
     del ifunc, interp_bkg
@@ -280,7 +325,7 @@ def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_inde
             vals[i, j] = rms
 
     logger.debug("Interpolating rms to sharemem")
-    ifunc = RegularGridInterpolator((rows, cols), vals)
+    ifunc = _interpolator(rows, cols, vals)
     interp_rms = np.array(ifunc((gr, gc)), dtype=np.float64)
     irms[ymin:ymax, :] = interp_rms
     del ifunc, interp_rms
@@ -416,6 +461,9 @@ def filter_mc_sharemem(
             logger.error("Caught keyboard interrupt")
             pool.close()
             exit = True
+        except Exception:
+            pool.terminate()
+            raise
         else:
             pool.close()
             pool.join()

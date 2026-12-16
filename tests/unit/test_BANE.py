@@ -219,6 +219,29 @@ def test_sigma_filter_barrier_race():
         raise AssertionError("rms was not computed for the whole image")
 
 
+def run_bane(code):
+    """
+    Run some python code that uses BANE in a separate process, so that if it
+    hangs it can be stopped along with its workers. Return (exit code, output)
+    """
+    env = dict(os.environ, PYTHONPATH=str(Path(BANE.__file__).parents[1]))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "from AegeanTools import BANE\n" + code],
+        env=env,
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        output, _ = proc.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise AssertionError("BANE is stuck")
+    return proc.returncode, output
+
+
 def test_more_stripes_than_cores():
     """
     BANE must finish when the image is split into more stripes than cores,
@@ -226,27 +249,49 @@ def test_more_stripes_than_cores():
     """
     # 51 rows over 2 cores gives stripes of 25, 25 and 1 rows
     fits.writeto("stripes.fits", np.random.default_rng(0).normal(size=(51, 40)))
-    code = (
-        "from AegeanTools import BANE\n"
-        "bkg, rms = BANE.filter_mc_sharemem("
-        "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40))\n"
-        "assert (rms > 0).all()\n"
-    )
-    # use a separate process, so that a hang can be stopped along with its workers
-    env = dict(os.environ, PYTHONPATH=str(Path(BANE.__file__).parents[1]))
-    proc = subprocess.Popen(
-        [sys.executable, "-c", code], env=env, start_new_session=True
-    )
     try:
-        returncode = proc.wait(timeout=60)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
-        raise AssertionError("BANE is stuck")
+        returncode, output = run_bane(
+            "bkg, rms = BANE.filter_mc_sharemem("
+            "'stripes.fits', (4, 4), (20, 20), cores=2, shape=(51, 40))\n"
+            "assert (rms > 0).all()\n"
+        )
     finally:
         os.remove("stripes.fits")
     if not returncode == 0:
-        raise AssertionError(f"BANE failed with exit code {returncode}")
+        raise AssertionError(f"BANE failed: {output}")
+
+
+def test_failed_worker_stops_bane():
+    """
+    When one worker fails the others must not wait for it forever, and the
+    error that is raised must be the one that caused the failure
+    """
+    # the file has fewer rows than we claim, so only the last stripe fails
+    fits.writeto("short.fits", np.random.default_rng(0).normal(size=(50, 40)))
+    try:
+        returncode, output = run_bane(
+            "BANE.filter_mc_sharemem("
+            "'short.fits', (4, 4), (20, 20), cores=3, shape=(60, 40))\n"
+        )
+    finally:
+        os.remove("short.fits")
+    if returncode == 0:
+        raise AssertionError("BANE should have failed")
+    if "sigma_filter" not in output or "BrokenBarrierError" in output:
+        raise AssertionError(f"the cause of the failure is not reported: {output}")
+
+
+def test_interpolator_diagnostics():
+    """A rejected grid should keep scipy's message and add the details"""
+    try:
+        BANE._interpolator([0, 2, 1], [0, 1, 2], np.zeros((3, 3)))
+    except ValueError as e:
+        # other software looks for this text in the output of BANE
+        for text in ["must be strictly ascending or descending", "rows=[0, 2, 1]"]:
+            if text not in str(e):
+                raise AssertionError(f"'{text}' is missing from: {e}")
+    else:
+        raise AssertionError("a bad grid should not be accepted")
 
 
 if __name__ == "__main__":
