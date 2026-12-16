@@ -1,3 +1,19 @@
+### December 04 2026
+
+General
+- Packaging is now defined only in `pyproject.toml` and built with hatchling; `setup.py`, `setup.cfg` and `MANIFEST.in` have been removed
+- The package version now comes from git tags (via hatch-vcs) instead of being set by hand in `AegeanTools/__init__.py`
+- `AegeanTools.__date__` has been removed; where Aegean records its version (`PROGVER` in output tables, `ORIGIN` in FITS headers, the header of text catalogues) it now writes just the version, with no date
+
+fix_beam
+- `fix_beam.py` is now part of the package and installed as the `fix_beam` command (previously `fix_beam.py`)
+
+### July 28 2025
+
+General
+- Supported (tested) versions of python are now 3.10-3.13, python 3.8 and 3.9 are no longer supported (but may work)
+- Updated the minimum version of libraries required for AegeanTools this co-incides with the change in supported versions of python
+
 ### Dec 09 2024
 
 General
