@@ -19,7 +19,9 @@ You can install it via pip using
 
 Or you can clone the repository and then use `pip install .` (the version number comes from the git tags, so a downloaded zip file won't work).
 
-To build a docker image use `./docker_build.sh` from within the `containers` directory.
+To work on the code use [uv](https://docs.astral.sh/uv/): `uv sync` installs it into `.venv` with the versions of the dependencies that are in `uv.lock`, and `uv run pytest` runs the tests. `uv lock --upgrade` updates those versions. `pip` doesn't use `uv.lock`, and installs the newest versions instead.
+
+To build a docker image, which uses the versions in `uv.lock`, use `./containers/docker_build.sh`.
 
 `pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
 

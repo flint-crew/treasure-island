@@ -1,0 +1,31 @@
+# Check that the container can be built, and that the programs run in it
+
+name: Docker test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  docker:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0  # hatch-vcs needs the git tags to set the version
+    - name: Build
+      run: docker build -f containers/Dockerfile -t treasure-island:test .
+    - name: Run BANE and aegean
+      run: |
+        docker run --rm -v "$PWD/tests/test_files:/data:ro" treasure-island:test bash -ec '
+          aegean --versions
+          cp /data/1904-66_SIN.fits image.fits
+          BANE image.fits --cores 2
+          aegean image.fits --autoload --nocov --table out.fits
+          ls -l image_bkg.fits image_rms.fits out_comp.fits
+        '

@@ -17,6 +17,7 @@ wiki/
 doc/_build/
 .vscode
 env/*
+.venv
 AegeanTools/__pycache__
 AegeanTools/test.ipynb
 test.ipynb

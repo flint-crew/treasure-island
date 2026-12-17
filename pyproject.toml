@@ -59,7 +59,15 @@ Changelog = "https://github.com/PaulHancock/Aegean/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 fast = ['numba>=0.60.0']
 faster = ["AegeanTools[fast]","mpi4py>=4.1"]
-dev = ['pytest']
+
+# What is needed to work on the package. "uv sync" always installs dev
+[dependency-groups]
+dev = ["pytest", "flake8"]
+docs = ["sphinx", "numpydoc", "sphinx-rtd-theme", "myst-parser"]
+
+[tool.uv]
+# The version comes from git, so a new commit or tag needs a new build
+cache-keys = [{file = "pyproject.toml"}, {git = {commit = true, tags = true}}]
 
 [tool.hatch]
 # The version comes from the most recent git tag (e.g. v2.3.5), written to

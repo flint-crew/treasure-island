@@ -1,6 +1,7 @@
 ### December 16 2026
 
 General
+- Add `uv.lock` with the versions of the dependencies, which is used for the tests, the documentation and the container. The `dev` extra and `doc/requirements.txt` are replaced by the dependency groups `dev` and `docs`
 - All the programs now use the version of the package, in their logs and in the files that they write, instead of each having its own version and date. Annotation and region files used to say `Aegean version 1.1`, which was the version of `catalogs.py`
 
 BANE
