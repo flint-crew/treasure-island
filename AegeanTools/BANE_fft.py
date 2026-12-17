@@ -30,6 +30,7 @@ from radio_beam import Beam
 from radio_beam.beam import NoBeamException
 from scipy import ndimage
 
+from AegeanTools import __version__
 from AegeanTools.logging import logger
 
 # numba's workqueue threading layer aborts if two threads run parallel kernels
@@ -818,11 +819,12 @@ def cli():
         "-v",
         "--version",
         action="version",
-        version=f"%(prog)s: {__doc__}",
+        version=f"%(prog)s {__version__}",
     )
     args = parser.parse_args()
 
     logger.setLevel(logging.DEBUG if args.debug else logging.INFO)
+    logger.info(f"This is BANE_fft {__version__}")
 
     _ = main(
         Path(args.fits_file),
