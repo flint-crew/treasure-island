@@ -2,8 +2,9 @@
 """
 Test MIMAS.py
 """
-from AegeanTools import MIMAS
+from AegeanTools import MIMAS, __version__
 from AegeanTools.regions import Region
+from astropy.io import fits
 from astropy.table import Table
 import numpy as np
 import os
@@ -135,8 +136,11 @@ def test_mim2fits():
     if not os.path.exists(fitsfile):
         os.remove(rfile)
         raise AssertionError("Failed to convert mim2fits")
+    moctool = fits.getheader(fitsfile, 1)["MOCTOOL"]
     os.remove(rfile)
     os.remove(fitsfile)
+    if not moctool == f"MIMAS {__version__}":
+        raise AssertionError(f"wrong version in the header: {moctool}")
     return
 
 

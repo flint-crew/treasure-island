@@ -1,3 +1,40 @@
+### December 16 2026
+
+General
+- Add `uv.lock` with the versions of the dependencies, which is used for the tests, the documentation and the container. The `dev` extra and `doc/requirements.txt` are replaced by the dependency groups `dev` and `docs`
+- All the programs now use the version of the package, in their logs and in the files that they write, instead of each having its own version and date. Annotation and region files used to say `Aegean version 1.1`, which was the version of `catalogs.py`
+
+BANE
+- Fix lines in the rms map along the edges of the stripes [#222](https://github.com/PaulHancock/Aegean/issues/222). **This changes the background and rms maps made with more than one stripe**: they are now the same as with `--stripes 1`, whatever the number of stripes
+- Fix BANE hanging when there are more stripes than cores [#213](https://github.com/PaulHancock/Aegean/issues/213) [#227](https://github.com/PaulHancock/Aegean/issues/227), or when workers reach the barriers at different times
+- BANE now stops with an error when a worker fails, instead of hanging [#223](https://github.com/PaulHancock/Aegean/issues/223)
+- The sigma clipping is several times faster, with the same results. BANE now needs numba, which was already a required dependency
+- BANE now uses threads instead of processes, with the same results. It is faster, uses less memory, and can no longer hang on a worker
+- **The `--stripes` option has been removed**, and the `nslice` argument of `filter_image`, as the image is not divided into stripes anymore. Commands that use it will stop with an error
+- Fix images that are stored as scaled integers (`BSCALE`/`BZERO`/`BLANK`), which caused a crash
+
+Aegean
+- Fix a crash with recent versions of numpy when the covariance matrix of a fit is singular [#231](https://github.com/PaulHancock/Aegean/issues/231)
+- Fix the fitting of the position angle, which hardly moved from the angle of the beam. **This changes the angles, shapes and fluxes of extended sources and blended components**. Fits with many components can take longer
+- Fix the uncertainties: **`err_a`, `err_b` and `err_pa` were much too small**, and in islands with more than one component the uncertainties of the first were used for all of them. `err_int_flux` now includes the correlations between the peak flux and the size
+- When the uncertainties of a fit are unknown they are now all -1, and the source is flagged (`FITERR`)
+
+### December 04 2026
+
+General
+- Packaging is now defined only in `pyproject.toml` and built with hatchling; `setup.py`, `setup.cfg` and `MANIFEST.in` have been removed
+- The package version now comes from git tags (via hatch-vcs) instead of being set by hand in `AegeanTools/__init__.py`
+- `AegeanTools.__date__` has been removed; where Aegean records its version (`PROGVER` in output tables, `ORIGIN` in FITS headers, the header of text catalogues) it now writes just the version, with no date
+
+fix_beam
+- `fix_beam.py` is now part of the package and installed as the `fix_beam` command (previously `fix_beam.py`)
+
+### July 28 2025
+
+General
+- Supported (tested) versions of python are now 3.10-3.13, python 3.8 and 3.9 are no longer supported (but may work)
+- Updated the minimum version of libraries required for AegeanTools this co-incides with the change in supported versions of python
+
 ### Dec 09 2024
 
 General

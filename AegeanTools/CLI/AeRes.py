@@ -2,12 +2,11 @@
 
 import configargparse
 
+from AegeanTools import __version__
 from AegeanTools.AeRes import make_residual
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
-__version__ = "v0.2.7"
-__date__ = "2025-01-14"
 
 
 def main():
@@ -103,7 +102,7 @@ def main():
 
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is AeRes {0}-({1})".format(__version__, __date__))
+    logger.info("This is AeRes {0}".format(__version__))
 
     if options.catalog is None:
         logger.error("input catalog is required")

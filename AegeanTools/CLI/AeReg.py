@@ -7,14 +7,12 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-from AegeanTools import wcs_helpers
+from AegeanTools import __version__, wcs_helpers
 from AegeanTools.catalogs import load_table, save_catalog, table_to_source_list
 from AegeanTools.cluster import check_attributes_for_regroup, regroup_dbscan, resize
 from AegeanTools.logging import logger, logging
 
 __author__ = ["PaulHancock"]
-__version__ = "0.9.1"
-__date__ = "2025-01-14"
 
 
 def main():
@@ -82,7 +80,7 @@ def main():
     # configure logging
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is AeReg {0}-({1})".format(__version__, __date__))
+    logger.info("This is AeReg {0}".format(__version__))
     logger.debug("Run as:\n{0}".format(invocation_string))
 
     # check that a valid intput filename was entered
@@ -127,7 +125,7 @@ def main():
     if options.tables:
         meta = {
             "PROGRAM": "regroup",
-            "PROGVER": "{0}-({1})".format(__version__, __date__),
+            "PROGVER": __version__,
             "CATFILE": filename,
             "RUN-AS": invocation_string,
         }

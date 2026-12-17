@@ -1,0 +1,8 @@
+# Only files git doesn't track: leaving out tracked ones marks the version dirty
+.venv
+**/__pycache__
+.pytest_cache
+.coverage
+build
+dist
+doc/_build

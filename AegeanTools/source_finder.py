@@ -15,7 +15,7 @@ from scipy.special import erf
 from tqdm import tqdm
 
 from . import cluster, flags
-from .__init__ import __date__, __version__
+from . import __version__
 from .angle_tools import bear, dec2dms, dec2hms, gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list
@@ -656,7 +656,7 @@ class SourceFinder(object):
 
         sources = []
         j = 0
-        for j in range(model["components"].value):
+        for j in range(int(model["components"].value)):
             src_flags = is_flag
             source = ComponentSource()
             source.island = isle_num
@@ -669,7 +669,7 @@ class SourceFinder(object):
             sy = model[prefix + "sy"].value
             theta = model[prefix + "theta"].value
             amp = model[prefix + "amp"].value
-            src_flags |= model[prefix + "flags"].value
+            src_flags |= int(model[prefix + "flags"].value)
 
             # these are goodness of fit statistics for the entire island.
             source.residual_mean = residual[0]
@@ -712,11 +712,6 @@ class SourceFinder(object):
             )
             source.a *= 3600  # arcseconds
             source.b *= 3600
-            # force a>=b
-            fix_shape(source)
-            # limit the pa to be in (-90,90]
-            source.pa = pa_limit(source.pa)
-
             # if one of these values are nan then there has been some problem
             # with the WCS handling
             if not all(
@@ -737,7 +732,13 @@ class SourceFinder(object):
             # Calculate errors for params that were fit (as well as int_flux)
             errors(source, model, self.wcshelper)
 
-            source.flags = src_flags
+            # force a>=b, after calculating their errors so that those are swapped too
+            fix_shape(source)
+            # limit the pa to be in (-90,90]
+            source.pa = pa_limit(source.pa)
+
+            # keep any flags that were added when calculating the errors
+            source.flags |= src_flags
             # add psf info
             local_beam = self.wcshelper.get_skybeam(source.ra, source.dec)
             if local_beam is not None:
@@ -1103,7 +1104,7 @@ class SourceFinder(object):
         # WCS projection and other header fields.
         header = self.header
         # Set the ORIGIN to indicate Aegean made this file
-        header["ORIGIN"] = "Aegean {0}-({1})".format(__version__, __date__)
+        header["ORIGIN"] = "Aegean {0}".format(__version__)
         for c in [
             "CRPIX3",
             "CRPIX4",
@@ -1148,7 +1149,7 @@ class SourceFinder(object):
           Name for the output file.
         """
         header = self.header
-        header["ORIGIN"] = "Aegean {0}-({1})".format(__version__, __date__)
+        header["ORIGIN"] = "Aegean {0}".format(__version__)
         # delete some axes that we aren't going to need
         for c in [
             "CRPIX3",
@@ -1416,7 +1417,7 @@ class SourceFinder(object):
             # now we correct the xo/yo positions to be
             # relative to the sub-image
             logger.debug("xmxxymyx {0} {1} {2} {3}".format(xmin, xmax, ymin, ymax))
-            for i in range(params["components"].value):
+            for i in range(int(params["components"].value)):
                 prefix = "c{0}_".format(i)
                 # must update limits before the value as limits are
                 # enforced when the value is updated
@@ -1442,7 +1443,7 @@ class SourceFinder(object):
             # mask to include pixels that are withn the FWHM
             # of the sources being fit
             mask_params = copy.deepcopy(params)
-            for i in range(mask_params["components"].value):
+            for i in range(int(mask_params["components"].value)):
                 prefix = "c{0}_".format(i)
                 mask_params[prefix + "amp"].value = 1
             mask_model = ntwodgaussian_lmfit(mask_params)
@@ -1467,7 +1468,7 @@ class SourceFinder(object):
             # Check to see that each component has some data within
             # the central 3x3 pixels of it's location
             # If not then we don't fit that component
-            for i in range(params["components"].value):
+            for i in range(int(params["components"].value)):
                 prefix = "c{0}_".format(i)
                 # figure out a box around the center of this
                 cx, cy = (
@@ -2000,7 +2001,7 @@ class SourceFinder(object):
         # Write the output to the output file
         if outfile:
             print(
-                header.format("{0}-({1})".format(__version__, __date__), filename),
+                header.format(__version__, filename),
                 file=outfile,
             )
             print(ComponentSource.header, file=outfile)
@@ -2212,7 +2213,7 @@ class SourceFinder(object):
         # Write the output to the output file
         if outfile:
             print(
-                header.format("{0}-({1})".format(__version__, __date__), filename),
+                header.format(__version__, filename),
                 file=outfile,
             )
             print(ComponentSource.header, file=outfile)

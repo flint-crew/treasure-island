@@ -3,7 +3,6 @@
 Provide fitting routines and helper functions to Aegean
 """
 
-import copy
 import math
 import lmfit
 import numpy as np
@@ -188,25 +187,26 @@ def jacobian(pars, x, y):
     :func:`AegeanTools.fitting.emp_jacobian`
     """
 
+    rad_per_deg = np.deg2rad(1)
     matrix = []
 
-    for i in range(pars["components"].value):
+    for i in range(int(pars["components"].value)):
         prefix = "c{0}_".format(i)
         amp = pars[prefix + "amp"].value
         xo = pars[prefix + "xo"].value
         yo = pars[prefix + "yo"].value
         sx = pars[prefix + "sx"].value
         sy = pars[prefix + "sy"].value
-        theta = pars[prefix + "theta"].value
+        theta_deg = pars[prefix + "theta"].value
 
         # The derivative with respect to component i
         # doesn't depend on any other components thus
         # the model should not contain the other components
-        model = elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta)
+        model = elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta_deg)
 
         # precompute for speed
-        sint = np.sin(np.radians(theta))
-        cost = np.cos(np.radians(theta))
+        sint = np.sin(np.deg2rad(theta_deg))
+        cost = np.cos(np.deg2rad(theta_deg))
         xxo = x - xo
         yyo = y - yo
         xcos, ycos = xxo * cost, yyo * cost
@@ -235,10 +235,11 @@ def jacobian(pars, x, y):
             matrix.append(dmdsy)
 
         if pars[prefix + "theta"].vary:
-            dmdtheta = (
+            dmdtheta_per_rad = (
                 model * (sy**2 - sx**2) * (xsin - ycos) * (xcos + ysin) / sx**2 / sy**2
             )
-            matrix.append(dmdtheta)
+            # this has to be per degree, as that is the unit of the parameter
+            matrix.append(dmdtheta_per_rad * rad_per_deg)
 
     return np.array(matrix)
 
@@ -358,6 +359,10 @@ def hessian(pars, x, y):
     --------
     :func:`AegeanTools.fitting.emp_hessian`
     """
+    # The derivatives with respect to theta are calculated per radian, but have to
+    # be per degree, as that is the unit of the parameter
+    rad_per_deg = np.deg2rad(1)
+
     j = 0  # keeping track of the number of variable parameters
     # total number of variable parameters
     ntvar = np.sum([pars[k].vary for k in pars.keys() if k != "components"])
@@ -372,7 +377,7 @@ def hessian(pars, x, y):
         yo = pars[prefix + "yo"].value
         sx = pars[prefix + "sx"].value
         sy = pars[prefix + "sy"].value
-        theta = pars[prefix + "theta"].value
+        theta_deg = pars[prefix + "theta"].value
 
         amp_var = pars[prefix + "amp"].vary
         xo_var = pars[prefix + "xo"].vary
@@ -382,11 +387,11 @@ def hessian(pars, x, y):
         theta_var = pars[prefix + "theta"].vary
 
         # precomputed for speed
-        model = elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta)
-        sint = np.sin(np.radians(theta))
-        sin2t = np.sin(np.radians(2 * theta))
-        cost = np.cos(np.radians(theta))
-        cos2t = np.cos(np.radians(2 * theta))
+        model = elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta_deg)
+        sint = np.sin(np.deg2rad(theta_deg))
+        sin2t = np.sin(np.deg2rad(2 * theta_deg))
+        cost = np.cos(np.deg2rad(theta_deg))
+        cos2t = np.cos(np.deg2rad(2 * theta_deg))
         sx2 = sx**2
         sy2 = sy**2
         xxo = x - xo
@@ -428,7 +433,7 @@ def hessian(pars, x, y):
                 # H(amp,t) =  (-1.0*sx**2 + sy**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(amp*sx**2*sy**2)
                 hmat[j][k] = (xsin - ycos) * (xcos + ysin)
                 hmat[j][k] *= sy2 - sx2
-                hmat[j][k] *= model / (amp * sx2 * sy2)
+                hmat[j][k] *= model / (amp * sx2 * sy2) * rad_per_deg
                 # k += 1
             j += 1
 
@@ -480,7 +485,7 @@ def hessian(pars, x, y):
                 hmat[j][k] *= sx2 * (xsin - ycos) * sint + sy2 * (xcos + ysin) * cost
                 # first part
                 hmat[j][k] += sx2 * sy2 * (sx2 - sy2) * (xxo * sin2t - yyo * cos2t)
-                hmat[j][k] *= model / (sx**4 * sy**4)
+                hmat[j][k] *= model / (sx**4 * sy**4) * rad_per_deg
                 # k += 1
             j += 1
 
@@ -533,7 +538,7 @@ def hessian(pars, x, y):
                     * (sx2 - sy2)
                     * (-x * cos2t + xo * cos2t - y * sin2t + yo * sin2t)
                 )
-                hmat[j][k] *= model / (sx**4 * sy**4)
+                hmat[j][k] *= model / (sx**4 * sy**4) * rad_per_deg
                 # k += 1
             j += 1
 
@@ -571,7 +576,7 @@ def hessian(pars, x, y):
                 # H(sx,t)/G =  (-2.0*sx**2*sy**2 + 1.0*(-sx**2 + sy**2)*((x - xo)*cos(t) + (y - yo)*sin(t))**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(sx**5*sy**2)
                 hmat[j][k] = -2 * sx2 * sy2 + (sy2 - sx2) * (xcos + ysin) ** 2
                 hmat[j][k] *= (xsin - ycos) * (xcos + ysin)
-                hmat[j][k] *= model / (sx**5 * sy**2)
+                hmat[j][k] *= model / (sx**5 * sy**2) * rad_per_deg
                 # k += 1
             j += 1
 
@@ -605,7 +610,7 @@ def hessian(pars, x, y):
                 # H(sy,t)/G =  (2.0*sx**2*sy**2 + 1.0*(-sx**2 + sy**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))**2)*((x - xo)*sin(t) + (-y + yo)*cos(t))*((x - xo)*cos(t) + (y - yo)*sin(t))/(sx**2*sy**5)
                 hmat[j][k] = 2 * sx2 * sy2 + (sy2 - sx2) * (xsin - ycos) ** 2
                 hmat[j][k] *= (xsin - ycos) * (xcos + ysin)
-                hmat[j][k] *= model / (sx**2 * sy**5)
+                hmat[j][k] *= model / (sx**2 * sy**5) * rad_per_deg
                 # k += 1
             j += 1
 
@@ -638,7 +643,7 @@ def hessian(pars, x, y):
                 (xcos + ysin) ** 2 - (xsin - ycos) ** 2
             )
             hmat[j][k] += (sx2 - sy2) ** 2 * (xsin - ycos) ** 2 * (xcos + ysin) ** 2
-            hmat[j][k] *= model / (sx**4 * sy**4)
+            hmat[j][k] *= model / (sx**4 * sy**4) * rad_per_deg**2
             # j += 1
 
         # save the number of variables for the next iteration
@@ -880,7 +885,8 @@ def errors(source, model, wcshelper):
     Parameters
     ----------
     source : :class:`AegeanTools.models.SimpleSource`
-        The source which was fit.
+        The source which was fit. The a/b of the source must correspond to the
+        sx/sy of the model, even if a<b.
 
     model : lmfit.Parameters
         The model which was fit.
@@ -915,6 +921,14 @@ def errors(source, model, wcshelper):
     theta = model[prefix + "theta"].value
     err_theta = model[prefix + "theta"].stderr
 
+    # if the errors could not be calculated then they are all -1 as well
+    if model[prefix + "amp"].vary and not np.isfinite(err_amp):
+        source.flags |= flags.FITERR
+        source.err_peak_flux = source.err_a = source.err_b = ERR_MASK
+        source.err_pa = source.err_ra = source.err_dec = ERR_MASK
+        source.err_int_flux = ERR_MASK
+        return source
+
     source.err_peak_flux = err_amp
     pix_errs = [err_xo, err_yo, err_sx, err_sy, err_theta]
 
@@ -944,20 +958,14 @@ def errors(source, model, wcshelper):
         source.err_ra = source.err_dec = -1
 
     if model[prefix + "theta"].vary and np.isfinite(err_theta):
-        # pa error
-        off1 = wcshelper.pix2sky(
-            [xo + sx * np.cos(np.radians(theta)), yo + sy * np.sin(np.radians(theta))]
-        )
-        off2 = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + err_theta)),
-                yo + sy * np.sin(np.radians(theta + err_theta)),
-            ]
-        )
-        source.err_pa = abs(
-            bear(ref[0], ref[1], off1[0], off1[1])
-            - bear(ref[0], ref[1], off2[0], off2[1])
-        )
+        # pa error, using the change in pa for a change in theta of 1 degree
+        pa = []
+        for t in np.radians([theta, theta + 1]):
+            end = wcshelper.pix2sky([xo + sx * np.cos(t), yo + sx * np.sin(t)])
+            pa.append(bear(ref[0], ref[1], end[0], end[1]))
+        # the two values can be on either side of 360 -> 0 degrees
+        dpa = abs((pa[1] - pa[0] + 180) % 360 - 180)
+        source.err_pa = err_theta * dpa
     else:
         source.err_pa = ERR_MASK
 
@@ -966,47 +974,30 @@ def errors(source, model, wcshelper):
         and model[prefix + "sy"].vary
         and all(np.isfinite([err_sx, err_sy]))
     ):
-        # major axis error
-        ref = wcshelper.pix2sky(
-            [xo + sx * np.cos(np.radians(theta)), yo + sy * np.sin(np.radians(theta))]
-        )
-        offset = wcshelper.pix2sky(
-            [
-                xo + (sx + err_sx) * np.cos(np.radians(theta)),
-                yo + sy * np.sin(np.radians(theta)),
-            ]
-        )
-        source.err_a = gcd(ref[0], ref[1], offset[0], offset[1]) * 3600
-
-        # minor axis error
-        ref = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + 90)),
-                yo + sy * np.sin(np.radians(theta + 90)),
-            ]
-        )
-        offset = wcshelper.pix2sky(
-            [
-                xo + sx * np.cos(np.radians(theta + 90)),
-                yo + (sy + err_sy) * np.sin(np.radians(theta + 90)),
-            ]
-        )
-        source.err_b = gcd(ref[0], ref[1], offset[0], offset[1]) * 3600
+        # a/b are FWHMs in arcsec whereas sx/sy are sigmas in pixels, but they
+        # have the same fractional errors
+        source.err_a = source.a * err_sx / sx
+        source.err_b = source.b * err_sy / sy
     else:
         source.err_a = source.err_b = ERR_MASK
 
-    sqerr = 0
-    sqerr += (
-        (source.err_peak_flux / source.peak_flux) ** 2
-        if source.err_peak_flux > 0
-        else 0
-    )
-    sqerr += (source.err_a / source.a) ** 2 if source.err_a > 0 else 0
-    sqerr += (source.err_b / source.b) ** 2 if source.err_b > 0 else 0
-    if sqerr == 0:
-        source.err_int_flux = ERR_MASK
+    # The integrated flux is proportional to amp*sx*sy, so combine their
+    # fractional errors. This has to include the correlations, as a fit with a
+    # peak that is too high has a size that is too small and vice versa.
+    fitted = [prefix + p for p in ["amp", "sx", "sy"] if model[prefix + p].vary]
+    variance = 0
+    for p in fitted:
+        for q in fitted:
+            correlation = 1 if p == q else (model[p].correl or {}).get(q, 0)
+            variance += (
+                correlation
+                * (model[p].stderr / model[p].value)
+                * (model[q].stderr / model[q].value)
+            )
+    if variance > 0:
+        source.err_int_flux = abs(source.int_flux) * np.sqrt(variance)
     else:
-        source.err_int_flux = abs(source.int_flux * np.sqrt(sqerr))
+        source.err_int_flux = ERR_MASK
 
     return source
 
@@ -1209,7 +1200,7 @@ def ntwodgaussian_lmfit(params):
             Model
         """
         result = None
-        for i in range(params["components"].value):
+        for i in range(int(params["components"].value)):
             prefix = "c{0}_".format(i)
             # I hope this doesn't kill our run time
             amp = np.nan_to_num(params[prefix + "amp"].value)
@@ -1262,9 +1253,7 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
     :func:`AegeanTools.fitting.lmfit_jacobian`
 
     """
-    # copy the params so as not to change the initial conditions
-    # in case we want to use them elsewhere
-    params = copy.deepcopy(params)
+    # lmfit makes its own copy of the params, so the initial conditions won't change
     data = np.array(data)
     mask = np.where(np.isfinite(data))
 
@@ -1316,7 +1305,8 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
 def covar_errors(params, data, errs, B, C=None):
     r"""
     Take a set of parameters that were fit with lmfit, and replace the errors
-    with the 1\sigma errors calculated using the covariance matrix.
+    with the 1\sigma errors calculated using the covariance matrix. The
+    correlations between the parameters are replaced as well.
 
 
     Parameters
@@ -1349,24 +1339,37 @@ def covar_errors(params, data, errs, B, C=None):
         try:
             J = lmfit_jacobian(params, mask[0], mask[1], errs=errs)
             covar = np.transpose(J).dot(inv(C)).dot(J)
-            onesigma = np.sqrt(np.diag(inv(covar)))
-        except (np.linalg.linalg.LinAlgError, ValueError):
+            covar = inv(covar)
+            onesigma = np.sqrt(np.diag(covar))
+        except (np.linalg.LinAlgError, ValueError):
             C = None
 
     if C is None:
         try:
             J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
             covar = np.transpose(J).dot(J)
-            onesigma = np.sqrt(np.diag(inv(covar)))
-        except (np.linalg.linalg.LinAlgError, ValueError):
-            onesigma = [-2] * len(mask[0])
+            covar = inv(covar)
+            onesigma = np.sqrt(np.diag(covar))
+        except (np.linalg.LinAlgError, ValueError):
+            # the errors are unknown, which becomes an error of -1 later on
+            onesigma = [np.nan] * len(params)
+            covar = None
 
-    for i in range(params["components"].value):
-        prefix = "c{0}_".format(i)
-        j = 0
-        for p in ["amp", "xo", "yo", "sx", "sy", "theta"]:
-            if params[prefix + p].vary:
-                params[prefix + p].stderr = onesigma[j]
-                j += 1
+    # onesigma has the errors of all the components, one after the other
+    fitted = [
+        f"c{i}_{p}"
+        for i in range(int(params["components"].value))
+        for p in ["amp", "xo", "yo", "sx", "sy", "theta"]
+        if params[f"c{i}_{p}"].vary
+    ]
+    for j, p in enumerate(fitted):
+        params[p].stderr = onesigma[j]
+        params[p].correl = None
+        if covar is not None:
+            params[p].correl = {
+                q: covar[j, k] / (onesigma[j] * onesigma[k])
+                for k, q in enumerate(fitted)
+                if k != j
+            }
 
     return params

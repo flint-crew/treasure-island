@@ -10,8 +10,10 @@ classes and methods that would be useful more generally.
 
 """
 __author__ = "Paul Hancock"
-__version__ = "2.3.1"
-__date__ = "2024-01-24"
+
+# Written by hatch-vcs from the git tags when the package is installed
+from ._version import __version__
+
 __citation__ = r"""
 % If your work makes use of AegeanTools please cite the following papers as
 % appropriate:

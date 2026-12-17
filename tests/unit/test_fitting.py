@@ -4,7 +4,10 @@ Test fitting.py
 """
 import lmfit
 import numpy as np
+from astropy.io import fits
 from AegeanTools import fitting
+from AegeanTools.models import ComponentSource
+from AegeanTools.wcs_helpers import WCSHelper
 
 __author__ = 'Paul Hancock'
 
@@ -173,6 +176,127 @@ def test_bias_correct():
     data = np.random.random((4, 4))
     model = make_model()
     fitting.bias_correct(model, data)
+
+
+def test_fit_keeps_initial_params():
+    """The fit must not change the parameters that it starts from"""
+    x, y = np.indices((41, 41))
+    data = fitting.ntwodgaussian_lmfit(make_elongated_model(amp=10))(x, y)
+    start = make_elongated_model(amp=9, theta=10)
+    start['c0_sx'].min, start['c0_sx'].max = 1, 8
+    before = start.dumps()
+    result, _ = fitting.do_lmfit(data, start)
+    if np.isclose(result.params['c0_amp'].value, 9):
+        raise AssertionError("nothing was fit")
+    if not start.dumps() == before:
+        raise AssertionError("the initial parameters were changed")
+
+
+def test_covar_errors_singular():
+    """
+    A singular covariance matrix should give unknown errors (nan), not a crash
+    """
+    # A component far outside the image makes no difference to any pixel, so
+    # all its derivatives are zero and the covariance matrix can't be inverted
+    model = make_model()
+    model['c0_xo'].value = 1000
+    for C in [None, np.eye(100)]:
+        fitted = fitting.covar_errors(
+            model, np.ones((10, 10)), errs=1, B=None, C=C)
+        for p in ['amp', 'xo', 'yo']:
+            stderr = fitted['c0_' + p].stderr
+            if not np.isnan(stderr):
+                raise AssertionError(f"stderr of {p} is {stderr}")
+            fitted['c0_' + p].stderr = None
+
+
+def make_elongated_model(amp=1, theta=25, prefix='c0_', xo=20, yo=20):
+    """Make a model of one elongated component for which everything is fit"""
+    model = lmfit.Parameters()
+    values = dict(amp=amp, xo=xo, yo=yo, sx=4, sy=2, theta=theta)
+    for name, value in values.items():
+        model.add(prefix + name, value, vary=True)
+    model.add('components', 1, vary=False)
+    return model
+
+
+def test_theta_derivatives():
+    """
+    The derivatives with respect to theta must be per degree, the same as theta.
+    This doesn't show for components that are nearly circular
+    """
+    model = make_elongated_model()
+    x, y = np.indices((41, 41))
+    for func in ['jacobian', 'hessian']:
+        ana = getattr(fitting, func)(model, x, y)[-1]
+        emp = getattr(fitting, 'emp_' + func)(model, x, y)[-1]
+        # the empirical second derivatives are not very precise
+        if not np.allclose(ana, emp, atol=1e-2 * np.max(np.abs(emp))):
+            raise AssertionError(f"the theta part of the {func} is wrong")
+
+
+def test_fit_finds_theta():
+    """The fit must find the angle and shape when it starts from a wrong angle"""
+    x, y = np.indices((41, 41))
+    truth = make_elongated_model(amp=10, theta=60)
+    data = fitting.ntwodgaussian_lmfit(truth)(x, y)
+
+    start = make_elongated_model(amp=9, theta=0)
+    start['c0_sx'].value, start['c0_sy'].value = 3.1, 2.9
+    result, _ = fitting.do_lmfit(data, start)
+    model = fitting.ntwodgaussian_lmfit(result.params)(x, y)
+    if not np.allclose(model, data, atol=1e-3):
+        raise AssertionError(f"largest residual {np.max(np.abs(model - data))}")
+
+
+def test_covar_errors_components():
+    """Each component must get its own errors, not those of the first one"""
+    pars = ['amp', 'xo', 'yo', 'sx', 'sy', 'theta']
+    bright = make_elongated_model(amp=100, xo=20)
+    faint = make_elongated_model(amp=10, xo=60, prefix='c1_')
+    both = bright.copy()
+    for p in pars:
+        both.add(faint['c1_' + p])
+    both['components'].value = 2
+    data = np.ones((81, 41))
+
+    # they are too far apart to affect each other, so the errors should be the
+    # same as when each of them is on its own
+    both = fitting.covar_errors(both, data, errs=1, B=None)
+    for prefix, amp, xo in [('c0_', 100, 20), ('c1_', 10, 60)]:
+        alone = make_elongated_model(amp=amp, xo=xo)
+        alone = fitting.covar_errors(alone, data, errs=1, B=None)
+        for p in pars:
+            err, expected = both[prefix + p].stderr, alone['c0_' + p].stderr
+            if not np.isclose(err, expected, rtol=1e-3):
+                raise AssertionError(f"{prefix + p}: {err} != {expected}")
+
+
+def test_pa_error_all_angles():
+    """
+    The error on the position angle must not depend on the angle, also where the
+    position angle goes from 360 back to 0 degrees
+    """
+    pix = 2 / 3600
+    header = fits.Header()
+    header.update(
+        CTYPE1='RA---SIN', CRVAL1=180.0, CRPIX1=20, CDELT1=-pix, CUNIT1='deg',
+        CTYPE2='DEC--SIN', CRVAL2=0.0, CRPIX2=20, CDELT2=pix, CUNIT2='deg',
+        BMAJ=5 * pix, BMIN=5 * pix, BPA=0.0,
+    )
+    helper = WCSHelper.from_header(header)
+    for theta in np.arange(-179.5, 180):
+        model = make_elongated_model(theta=theta)
+        for p in model:
+            model[p].stderr = 0.1
+        model['c0_theta'].stderr = 2
+        source = ComponentSource()
+        source.source = 0
+        source.a, source.b, source.peak_flux, source.int_flux = 4, 2, 1, 1
+        source = fitting.errors(source, model, helper)
+        # the pixels are square, so a degree in the image is a degree on the sky
+        if not np.isclose(source.err_pa, 2, rtol=1e-3):
+            raise AssertionError(f"theta={theta}: err_pa is {source.err_pa}, not 2")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ The implementation of the process isn't that important but the idea is as follow
 The usage of BANE is described in the help text as follows:
 ```console
 usage: BANE [-h] [--out OUT_BASE] [--grid STEP_SIZE STEP_SIZE] [--box BOX_SIZE BOX_SIZE] [--cores CORES]
-            [--stripes STRIPES] [--slice CUBE_INDEX] [--nomask] [--noclobber] [--debug] [--compress] [--cite]
+            [--slice CUBE_INDEX] [--nomask] [--noclobber] [--debug] [--compress] [--cite]
             [image]
 
 positional arguments:
@@ -56,7 +56,6 @@ Configuration Options:
   --box BOX_SIZE BOX_SIZE
                         The [x,y] size of the box over which the rms/bkg is calculated. Default = 5*grid.
   --cores CORES         Number of cores to use. Default = all available.
-  --stripes STRIPES     Number of slices.
   --slice CUBE_INDEX    If the input data is a cube, then this slice will determine the array index of the image which
                         will be processed by BANE
   --nomask              Don't mask the output array [default = mask]
@@ -69,4 +68,3 @@ Configuration Options:
 ## Description of options
 * `--compress`: This option causes the output files to be very small. This compression is done by writing a fits image without any interpolation. Files that are produced in this way have extra keys in their fits header, which are recognized by Aegean. When compressed files are loaded by aegean they are interpolated (expanded) to their normal sizes.
 * `--nomask`: By default BANE will mask the output image to have the same masked pixels as the input image. This means that nan/blank pixels in the input image will be nan in the output image. This doesn't happen if `--compress` is selected.
-* `--stripes`: BANE will break the image into this many sections and process each in turn. By default this is equal to the number of cores, so that all stripes will be processed at the same time. By setting stripes>cores it is possible to reduce the instantaneous memory usage of BANE at the cost of run time.
