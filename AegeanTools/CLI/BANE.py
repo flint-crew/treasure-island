@@ -46,13 +46,6 @@ def main():
         help="Number of cores to use. " "Default = all available.",
     )
     group1.add_argument(
-        "--stripes",
-        dest="stripes",
-        type=int,
-        default=None,
-        help="Not used anymore, and will be ignored.",
-    )
-    group1.add_argument(
         "--slice",
         dest="cube_index",
         type=int,
@@ -141,7 +134,6 @@ def main():
         cores=options.cores,
         mask=options.mask,
         compressed=options.compress,
-        nslice=options.stripes,
         cube_index=options.cube_index,
     )
     return 0

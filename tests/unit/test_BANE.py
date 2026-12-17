@@ -148,7 +148,7 @@ def test_slice():
 
     # die niecely when using an invalid cube_index
     try:
-        BANE.filter_image(fname, out_base=None, nslice=1, cube_index=3)
+        BANE.filter_image(fname, out_base=None, cube_index=3)
     except Exception as e:
         raise AssertionError("BANE didn't die safely with cube_index=3")
 
@@ -179,7 +179,7 @@ def test_quantitative():
     """Test that the images are equal to a pre-calculated version"""
     fbase = "tests/test_files/1904-66_SIN"
     outbase = "dlme"
-    BANE.filter_image(fbase + ".fits", out_base=outbase, cores=2, nslice=2)
+    BANE.filter_image(fbase + ".fits", out_base=outbase, cores=2)
 
     rms = outbase + "_rms.fits"
     bkg = outbase + "_bkg.fits"
@@ -209,7 +209,7 @@ def test_BSCALE():
     hdu[0].header["BSCALE"] = 1.0
     hdu.writeto("dlme.fits")
     try:
-        BANE.filter_image(outbase + ".fits", out_base=outbase, cores=1, nslice=1)
+        BANE.filter_image(outbase + ".fits", out_base=outbase, cores=1)
     except ValueError:
         raise AssertionError("BSCALE=1.0 causes crash")
     finally:
@@ -218,7 +218,7 @@ def test_BSCALE():
     hdu[0].header["BSCALE"] = 2.0
     hdu.writeto("dlme.fits")
     try:
-        BANE.filter_image(outbase + ".fits", out_base=outbase, cores=1, nslice=1)
+        BANE.filter_image(outbase + ".fits", out_base=outbase, cores=1)
     except ValueError:
         raise AssertionError("BSCALE=2.0 causes crash")
     finally:
@@ -324,17 +324,6 @@ def test_errors_are_raised():
         with pytest.raises(ValueError, match="this box is broken"):
             BANE.filter_grid("broken.fits", (8, 8), (40, 40), 3, (60, 60))
     os.remove("broken.fits")
-
-
-def test_stripes_are_ignored():
-    """Existing code that sets the number of stripes must still work"""
-    fits.writeto("stripes.fits", make_image(60, 60), overwrite=True)
-    options = dict(out_base=None, step_size=(8, 8), box_size=(40, 40), cores=2)
-    expected = BANE.filter_image("stripes.fits", **options)
-    found = BANE.filter_image("stripes.fits", nslice=5, **options)
-    os.remove("stripes.fits")
-    if not np.array_equal(expected, found, equal_nan=True):
-        raise AssertionError("the maps depend on the number of stripes")
 
 
 if __name__ == "__main__":

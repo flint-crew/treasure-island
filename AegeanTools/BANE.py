@@ -322,7 +322,6 @@ def filter_image(
     cores=None,
     mask=True,
     compressed=False,
-    nslice=None,
     cube_index=None,
 ):
     """
@@ -351,10 +350,6 @@ def filter_image(
     cores : int
         Number of CPU corse to use. Default = all available
 
-    nslice : int
-        This is not used anymore, as the image is no longer divided into stripes.
-        DEPRECATED
-
     mask : bool
         Mask the output array to contain np.nna wherever the input array is nan
         or not finite. Default = true
@@ -372,9 +367,6 @@ def filter_image(
     bkg, rms : `numpy.ndarray`
         The computed background and rms maps (not compressed)
     """
-    if nslice is not None:
-        logger.warning("The number of stripes is not used anymore, ignoring it")
-
     # Use the first slice of the 3rd dimension if not specified
     if cube_index is None:
         cube_index = 0
