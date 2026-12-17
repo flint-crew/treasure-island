@@ -1,3 +1,12 @@
+### December 17 2026
+
+BANE_fft
+- Ported the fixed FFT BANE from flint. The convolution runs in float64, so a loud region no longer drives the RMS to zero elsewhere
+- Sources are clipped against local box statistics rather than a single global RMS, then refilled with seeded noise over two rounds
+- Blank (NaN, and by default zero) pixels are weighted out of the smoothing, and nodes with nothing to measure keep their previous values
+- A plane with no usable beam, or with nothing valid in it, gets blank maps
+- New `--clip-sigma`, `--seed` and `--keep-zeros` options. `--estimator` is gone, along with `numba_polyfit` and the matplotlib dependency
+
 ### December 16 2026
 
 General
