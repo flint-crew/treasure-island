@@ -18,12 +18,11 @@ from astropy.wcs import wcs as pywcs
 
 from AegeanTools.logging import logger
 
+from . import __version__
 from .catalogs import load_table, write_table
 from .regions import Region
 
 __author__ = "Paul Hancock"
-__version__ = 'v1.4.0'
-__date__ = '2022-08-01'
 
 
 # globals
@@ -305,8 +304,7 @@ def mim2fits(mimfile, fitsfile):
         Output file.
     """
     region = Region.load(mimfile)
-    region.write_fits(
-        fitsfile, moctool='MIMAS {0}-{1}'.format(__version__, __date__))
+    region.write_fits(fitsfile, moctool='MIMAS {0}'.format(__version__))
     logger.info("Converted {0} -> {1}".format(mimfile, fitsfile))
     return
 
@@ -463,7 +461,8 @@ def reg2mim(regfile, mimfile, maxdepth):
 
     """
     logger.info("Reading regions from {0}".format(regfile))
-    lines = (ln for ln in open(regfile, 'r') if not ln.startswith('#'))
+    with open(regfile, 'r') as f:
+        lines = [ln for ln in f if not ln.startswith('#')]
     poly = []
     circles = []
     for line in lines:

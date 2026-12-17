@@ -6,14 +6,12 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-from AegeanTools import __citation__
+from AegeanTools import __citation__, __version__
 from AegeanTools.BANE import get_step_size
 from AegeanTools.fits_tools import compress, expand
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
-__version__ = "v1.2.1"
-__date__ = "2025-01-14"
 
 
 # command line version of this program runs from here.
@@ -72,7 +70,7 @@ def main():
     group2.add_argument(
         "--version",
         action="version",
-        version="%(prog)s {0}-({1})".format(__version__, __date__),
+        version="%(prog)s {0}".format(__version__),
     )
     group2.add_argument(
         "--cite",
@@ -100,7 +98,7 @@ def main():
 
     logging_level = logging.DEBUG if results.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is SR6 {0}-({1})".format(__version__, __date__))
+    logger.info("This is SR6 {0}".format(__version__))
 
     if not os.path.exists(results.infile):
         logger.error("{0} does not exist".format(results.infile))

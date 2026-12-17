@@ -9,9 +9,11 @@ import os
 from copy import deepcopy
 
 import numpy as np
+import pytest
 from astropy.io import fits
+from astropy.wcs import WCS
 
-from AegeanTools import models
+from AegeanTools import fitting, flags, models
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanError
 from AegeanTools.logging import logger
@@ -186,17 +188,18 @@ def test_find_and_prior_sources():
 
         # now with some options
         aux_files = sf.get_aux_files(filename)
-        found2 = sfinder.find_sources_in_image(
-            filename,
-            doislandflux=True,
-            outfile=open("dlme", "w"),
-            nonegative=False,
-            rmsin=aux_files["rms"],
-            bkgin=aux_files["bkg"],
-            mask=aux_files["mask"],
-            cores=1,
-            docov=False,
-        )
+        with open("dlme", "w") as outf:
+            found2 = sfinder.find_sources_in_image(
+                filename,
+                doislandflux=True,
+                outfile=outf,
+                nonegative=False,
+                rmsin=aux_files["rms"],
+                bkgin=aux_files["bkg"],
+                mask=aux_files["mask"],
+                cores=1,
+                docov=False,
+            )
         if not (len(found2) == ntot):
             raise AssertionError(
                 f"Fitting w aux files: wrong number of sources {len(found2)}, expecting {ntot}"
@@ -229,16 +232,17 @@ def test_find_and_prior_sources():
                 f"Multi cores: wrong number of sources {len(priorized)}, expecting {nsrc}"
             )
 
-        priorized = sfinder.priorized_fit_islands(
-            filename,
-            catalogue=found,
-            doregroup=True,
-            cores=1,
-            rmsin=aux_files["rms"],
-            bkgin=aux_files["bkg"],
-            outfile=open("dlme", "w"),
-            stage=1,
-        )
+        with open("dlme", "w") as outf:
+            priorized = sfinder.priorized_fit_islands(
+                filename,
+                catalogue=found,
+                doregroup=True,
+                cores=1,
+                rmsin=aux_files["rms"],
+                bkgin=aux_files["bkg"],
+                outfile=outf,
+                stage=1,
+            )
         if not (len(priorized) == (nsrc)):
             raise AssertionError(
                 f"Found the wrong number of sources {len(priorized)}, expecting {nsrc}"
@@ -499,6 +503,98 @@ def test_load_compressed_aux_files():
     except AegeanError as ae:
         raise AssertionError(ae)
     return
+
+
+def simulate_sources(pa, n=12, spacing=60, peak=60, a=10, b=6):
+    """
+    Make an image of n x n copies of an extended source, in white noise with an
+    rms of 1. The peak is in units of the rms, a/b are the FWHM in pixels, and
+    pa is in degrees. Return the filename and the true (ra, dec) of the sources
+    """
+    size, pix = spacing * (n + 1), 2 / 3600
+    header = fits.Header()
+    header.update(
+        CTYPE1="RA---SIN", CRVAL1=180.0, CRPIX1=size / 2, CDELT1=-pix, CUNIT1="deg",
+        CTYPE2="DEC--SIN", CRVAL2=0.0, CRPIX2=size / 2, CDELT2=pix, CUNIT2="deg",
+        BMAJ=5 * pix, BMIN=5 * pix, BPA=0.0,
+    )
+    rng = np.random.default_rng(1)
+    image = rng.normal(size=(size, size))
+    y, x = np.indices(image.shape)
+    cos, sin = np.cos(np.radians(pa)), np.sin(np.radians(pa))
+    xy = []
+    for i in range(1, n + 1):
+        for j in range(1, n + 1):
+            y0, x0 = spacing * np.array([i, j]) + rng.uniform(-0.5, 0.5, 2)
+            box = slice(int(y0) - 25, int(y0) + 26), slice(int(x0) - 25, int(x0) + 26)
+            dy, dx = y[box] - y0, x[box] - x0
+            major, minor = dy * cos - dx * sin, dy * sin + dx * cos
+            image[box] += peak * np.exp(
+                -4 * np.log(2) * ((major / a) ** 2 + (minor / b) ** 2)
+            )
+            xy.append((x0, y0))
+    fits.writeto("simulated.fits", image, header, overwrite=True)
+    return "simulated.fits", WCS(header).all_pix2world(xy, 0)
+
+
+def test_unknown_errors():
+    """
+    If the covariance matrix can't be inverted then all the uncertainties must be
+    -1 and the source flagged, as there is nothing to calculate them from
+    """
+
+    def singular(*args, **kwargs):
+        raise np.linalg.LinAlgError("singular matrix")
+
+    filename, _ = simulate_sources(20, n=1)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fitting, "inv", singular)
+        found = sf.SourceFinder().find_sources_in_image(
+            filename, rms=1.0, bkg=0.0, innerclip=10, outerclip=5, docov=False, cores=1
+        )
+    os.remove(filename)
+    if len(found) < 1:
+        raise AssertionError("the source was not found")
+    for s in found:
+        for name in ["ra", "dec", "peak_flux", "int_flux", "a", "b", "pa"]:
+            err = getattr(s, "err_" + name)
+            if not err == -1:
+                raise AssertionError(f"err_{name} is {err}, not -1")
+        if not s.flags & flags.FITERR:
+            raise AssertionError("the source is not flagged")
+
+
+def test_errors_match_scatter():
+    """
+    The uncertainties must agree with how far the measurements are from the truth
+    """
+    # for one of these angles sx<sy in the fit, so that a/b have to be swapped
+    for pa in [20, 70]:
+        filename, positions = simulate_sources(pa)
+        found = sf.SourceFinder().find_sources_in_image(
+            filename, rms=1.0, bkg=0.0, innerclip=10, outerclip=5, docov=False, cores=1
+        )
+        os.remove(filename)
+        islands = [s.island for s in found]
+        found = [s for s in found if islands.count(s.island) == 1]
+        if len(found) < 120:
+            raise AssertionError(f"only {len(found)} sources were found")
+
+        # a/b are in arcsec, and the area of the beam is 5x5 pixels
+        truth = dict(peak_flux=60, int_flux=60 * 10 * 6 / 25, a=20, b=12, pa=pa)
+        for name in ["ra", "dec", *truth]:
+            pulls = []
+            for s in found:
+                offset = np.hypot(positions[:, 0] - s.ra, positions[:, 1] - s.dec)
+                ra, dec = positions[np.argmin(offset)]
+                true = dict(truth, ra=ra, dec=dec)[name]
+                pulls.append((getattr(s, name) - true) / getattr(s, "err_" + name))
+            # this is 1 if the uncertainties are correct
+            ratio = np.sqrt(np.mean(np.square(pulls)))
+            if not 0.8 < ratio < 1.25:
+                raise AssertionError(
+                    f"pa={pa}: error on {name} is wrong by a factor of {ratio:.2f}"
+                )
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import configargparse
 import multiprocessing
 import os
 
-from AegeanTools import BANE, __citation__
+from AegeanTools import BANE, __citation__, __version__
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
@@ -44,9 +44,6 @@ def main():
         dest="cores",
         type=int,
         help="Number of cores to use. " "Default = all available.",
-    )
-    group1.add_argument(
-        "--stripes", dest="stripes", type=int, default=None, help="Number of slices."
     )
     group1.add_argument(
         "--slice",
@@ -94,7 +91,6 @@ def main():
         step_size=None,
         box_size=None,
         cores=multiprocessing.cpu_count(),
-        stripes=multiprocessing.cpu_count() - 1,
         debug=False,
     )
 
@@ -111,7 +107,7 @@ def main():
     # Get the BANE logger.
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is BANE {0}-({1})".format(BANE.__version__, BANE.__date__))
+    logger.info("This is BANE {0}".format(__version__))
 
     if not os.path.exists(options.image):
         logger.error("File not found: {0} ".format(options.image))
@@ -130,12 +126,6 @@ def main():
             logger.error("Not running")
             return 1
 
-    if options.cores <= options.stripes:
-        logger.warning(
-            f"Adjusting --stripes {options.stripes} -> {options.cores-1} to avoid hanging your system"
-        )
-        options.stripes = options.cores - 1
-
     BANE.filter_image(
         im_name=options.image,
         out_base=options.out_base,
@@ -144,7 +134,6 @@ def main():
         cores=options.cores,
         mask=options.mask,
         compressed=options.compress,
-        nslice=options.stripes,
         cube_index=options.cube_index,
     )
     return 0

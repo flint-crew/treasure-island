@@ -8,49 +8,90 @@ The function filter_image should be imported from elsewhere and run as is.
 import copy
 import multiprocessing
 import os
-import platform
 import sys
-import uuid
-from multiprocessing.shared_memory import SharedMemory
-from time import gmtime, strftime
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from astropy.io import fits
-from scipy.interpolate import RegularGridInterpolator
+from numba import njit
 
 from AegeanTools.logging import logger
 
+from . import __version__
 from .fits_tools import compress
 
 
-# don't freak out if numba isn't installed
-try:
-    from numba import njit
-except ImportError:
-
-    def njit(f):
-        return f
-
-
 __author__ = "Paul Hancock"
-__version__ = "v1.10.1"
-__date__ = "2024-12-09"
 
-# global barrier for multiprocessing
-barrier = None
-memory_id = None
-
-
-def init(b, mem):
+# NaNs have to be compared correctly, so only some of the fastmath options are safe
+@njit(nogil=True, fastmath={"reassoc", "nsz", "contract"})
+def clip_box(data, r_min, r_max, c_min, c_max, lo, hi, reps):
     """
-    Set the global barrier and memory_id
+    Perform sigma clipping on the pixels within a box, ignoring non finite
+    values. See :func:`AegeanTools.BANE.sigmaclip`.
+
+    This is where BANE spends most of its time. Instead of making a smaller copy
+    of the pixels in each iteration, keep track of the limits that they must be
+    within.
+
+    Parameters
+    ----------
+    data : 2d-array
+        The image, as float64.
+    r_min, r_max, c_min, c_max : int
+        The rows and columns of the box, not including r_max and c_max.
+    lo, hi : float
+        The negative and positive clipping levels.
+    reps : int
+        The maximum number of times to clip.
+
+    Returns
+    -------
+    mean, std : float
+        The mean and std of the remaining pixels, nan if there are none.
     """
-    global barrier, memory_id
-    barrier = b
-    memory_id = mem
+    # Subtract a typical value from the pixels so that the sums remain accurate
+    # when the mean is much larger than the std
+    typical = 0.0
+    for r in range(r_min, r_max):
+        for c in range(c_min, c_max):
+            if np.isfinite(data[r, c]):
+                typical = data[r, c]
+                break
+        else:
+            continue
+        break
+
+    mean = std = np.nan
+    lower, upper = -np.inf, np.inf
+    prev_valid = -1
+    for _ in range(reps + 1):
+        valid = 0
+        total = total_sq = 0.0
+        for r in range(r_min, r_max):
+            for c in range(c_min, c_max):
+                # this is False for nan and +/-inf
+                keep = (data[r, c] > lower) & (data[r, c] < upper)
+                diff = data[r, c] - typical if keep else 0.0
+                valid += keep
+                total += diff
+                total_sq += diff * diff
+
+        # stop when there is nothing left, or nothing was clipped
+        if valid < 1 or valid == prev_valid:
+            break
+        prev_valid = valid
+
+        offset = total / valid
+        mean = typical + offset
+        std = np.sqrt(max(total_sq / valid - offset * offset, 0.0))
+        typical = mean
+        lower = max(lower, mean - std * lo)
+        upper = min(upper, mean + std * hi)
+
+    return mean, std
 
 
-@njit
 def sigmaclip(arr, lo, hi, reps=10):
     """
     Perform sigma clipping on an array, ignoring non finite values.
@@ -83,238 +124,122 @@ def sigmaclip(arr, lo, hi, reps=10):
     Scipy v0.16 now contains a comparable method that will ignore nan/inf
     values.
     """
-    clipped = arr[np.isfinite(arr)]
-
-    if len(clipped) < 1:
-        return np.nan, np.nan
-
-    std = np.std(clipped)
-    mean = np.mean(clipped)
-    prev_valid = len(clipped)
-    for count in range(int(reps)):
-        mask = (clipped > mean - std * lo) & (clipped < mean + std * hi)
-        clipped = clipped[mask]
-
-        curr_valid = len(clipped)
-        if curr_valid < 1:
-            break
-        # No change in statistics if no change is noted
-        if prev_valid == curr_valid:
-            break
-        std = np.std(clipped)
-        mean = np.mean(clipped)
-        prev_valid = curr_valid
-    # else:  # disable logging so that numba can be fast
-    #     logger.debug("No stopping criteria was reached after {0} cycles".format(count))
-
-    return mean, std
+    data = np.asarray(arr, dtype=np.float64).reshape(1, -1)
+    return clip_box(data, 0, 1, 0, data.shape[1], float(lo), float(hi), int(reps))
 
 
-def _sf2(args):
+@njit(nogil=True)
+def clip_points(start, stop, data, rows, cols, box_size, stat, vals):
     """
-    A shallow wrapper for sigma_filter.
+    Sigma clip the boxes around some of the points of a grid.
 
     Parameters
     ----------
-    args : list
-        A list of arguments for sigma_filter
-
-    Returns
-    -------
-    None
-    """
-    # an easier to debug traceback when multiprocessing
-    # thanks to https://stackoverflow.com/a/16618842/1710603
-    try:
-        return sigma_filter(*args)
-    except Exception as e:
-        import traceback
-
-        logger.warn(e)
-        raise Exception("".join(traceback.format_exception(*sys.exc_info())))
-
-
-def sigma_filter(filename, region, step_size, box_size, shape, domask, cube_index):
-    """
-    Calculate the background and rms for a sub region of an image. The results
-    are written to shared memory - irms and ibkg.
-
-    Parameters
-    ----------
-    filename : string
-        Fits file to open
-
-    region : list
-        Region within the fits file that is to be processed. (row_min,
-        row_max).
-
-    step_size : (int, int)
-        The filtering step size
-
+    start, stop : int
+        Process the points from start up to stop, counting along the rows.
+    data : 2d-array
+        The image, as float64.
+    rows, cols : 1d-array
+        The coordinates of the grid.
     box_size : (int, int)
-        The size of the box over which the filter is applied (each step).
+        The size of the box around each point.
+    stat : int
+        0 to save the mean of each box, or 1 to save the std.
+    vals : 2d-array
+        The results for the points are written to this array.
+    """
+    for point in range(start, stop):
+        i, j = point // len(cols), point % len(cols)
+        vals[i, j] = clip_box(
+            data,
+            max(0, rows[i] - box_size[0] // 2),
+            min(data.shape[0] - 1, rows[i] + box_size[0] // 2),
+            max(0, cols[j] - box_size[1] // 2),
+            min(data.shape[1] - 1, cols[j] + box_size[1] // 2),
+            3.0,
+            3.0,
+            10,
+        )[stat]
 
-    shape : tuple
-        The shape of the fits image
 
-    domask : bool
-        If true then copy the data mask to the output.
+@njit(nogil=True)
+def interpolate_rows(start, stop, vals, rows, cols, image):
+    """
+    Linear interpolation from a grid to some of the rows of an image.
 
+    The pixels next to a grid point that is nan will also be nan.
+
+    Parameters
+    ----------
+    start, stop : int
+        The rows of the image to fill, from start up to stop.
+    vals : 2d-array
+        The values on the grid.
+    rows, cols : 1d-array
+        The coordinates of the grid, from zero up to the shape of the image.
+    image : 2d-array
+        The results are written to this array.
+    """
+    for r in range(start, stop):
+        i = np.searchsorted(rows, r, side="right") - 1
+        y = (r - rows[i]) / (rows[i + 1] - rows[i])
+        for j in range(len(cols) - 1):
+            for c in range(cols[j], cols[j + 1]):
+                x = (c - cols[j]) / (cols[j + 1] - cols[j])
+                image[r, c] = (
+                    vals[i, j] * (1 - y) * (1 - x)
+                    + vals[i, j + 1] * (1 - y) * x
+                    + vals[i + 1, j] * y * (1 - x)
+                    + vals[i + 1, j + 1] * y * x
+                )
+
+
+def load_plane(filename, shape, cube_index):
+    """
+    Load a 2d image from a file that may be a cube.
+
+    Parameters
+    ----------
+    filename : str
+        Fits file to open.
+    shape : (int, int)
+        The shape of the image.
     cube_index : int
-        The index into the 3rd dimension (if present)
+        The index into the 3rd dimension (if present).
 
     Returns
     -------
-    None
+    data : 2d-array
+        The image, as float64.
     """
-
-    ymin, ymax = region
-    logger.debug(
-        "rows {0}-{1} starting at {2}".format(
-            ymin, ymax, strftime("%Y-%m-%d %H:%M:%S", gmtime())
-        )
-    )
-
-    # cut out the region of interest plus 1/2 the box size
-    # and clip to the image size
-    data_row_min = max(0, ymin - box_size[0] // 2)
-    data_row_max = min(shape[0], ymax + box_size[0] // 2)
-
-    # Figure out how many axes are in the datafile
-    NAXIS = fits.getheader(filename)["NAXIS"]
-
-    # For some reason we can't memmap a file with BSCALE not 1.0
-    # so we ignore it now and scale it later
-    with fits.open(filename, memmap=True, do_not_scale_image_data=True) as a:
-        if NAXIS == 2:
-            data = a[0].section[data_row_min:data_row_max, 0 : shape[1]]
-        elif NAXIS == 3:
-            data = np.squeeze(
-                a[0].section[cube_index, data_row_min:data_row_max, 0 : shape[1]]
-            )
-        elif NAXIS == 4:
-            data = np.squeeze(
-                a[0].section[0, cube_index, data_row_min:data_row_max, 0 : shape[1]]
-            )
+    # astropy can't memmap files that have to be scaled (BSCALE/BZERO/BLANK). Using
+    # a section means that only the plane we need is read from a cube
+    with fits.open(filename, memmap=False) as hdus:
+        naxis = hdus[0].header["NAXIS"]
+        rows, cols = slice(0, shape[0]), slice(0, shape[1])
+        if naxis == 2:
+            data = hdus[0].section[rows, cols]
+        elif naxis == 3:
+            data = hdus[0].section[cube_index, rows, cols]
+        elif naxis == 4:
+            data = hdus[0].section[0, cube_index, rows, cols]
         else:
-            logger.error("Too many NAXIS for me {0}".format(NAXIS))
+            logger.error("Too many NAXIS for me {0}".format(naxis))
             logger.error("fix your file to be more sane")
             raise Exception("Too many NAXIS")
-
-    # Manually scale the data if BSCALE is not 1.0
-    header = fits.getheader(filename)
-    if "BSCALE" in header:
-        data *= header["BSCALE"]
-
-    # force float64 for consistency
-    data = data.astype(np.float64)
-
-    # row_len = shape[1]
-
-    logger.debug("data size is {0}".format(data.shape))
-    logger.debug("data format is {0}".format(data.dtype))
-
-    def box(r, c):
-        """
-        calculate the boundaries of the box centered at r,c
-        with size = box_size
-        """
-        r_min = max(0, r - box_size[0] // 2)
-        r_max = min(data.shape[0] - 1, r + box_size[0] // 2)
-        c_min = max(0, c - box_size[1] // 2)
-        c_max = min(data.shape[1] - 1, c + box_size[1] // 2)
-        return r_min, r_max, c_min, c_max
-
-    # set up a grid of rows/cols at which we will compute the bkg/rms
-    rows = list(range(ymin - data_row_min, ymax - data_row_min, step_size[0]))
-    rows.append(ymax - data_row_min)
-    cols = list(range(0, shape[1], step_size[1]))
-    cols.append(shape[1])
-
-    # store the computed bkg/rms in this smaller array
-    vals = np.zeros(shape=(len(rows), len(cols)))
-
-    for i, row in enumerate(rows):
-        for j, col in enumerate(cols):
-            r_min, r_max, c_min, c_max = box(row, col)
-            new = data[r_min:r_max, c_min:c_max]
-            new = np.ravel(new)
-            bkg, _ = sigmaclip(new, 3, 3)
-            vals[i, j] = bkg
-
-    # indices of all the pixels within our region
-    gr, gc = np.mgrid[ymin - data_row_min : ymax - data_row_min, 0 : shape[1]]
-
-    # Find the shared memory and create a numpy array interface
-    ibkg_shm = SharedMemory(name=f"ibkg_{memory_id}", create=False)
-    ibkg = np.ndarray(shape, dtype=np.float64, buffer=ibkg_shm.buf)
-    irms_shm = SharedMemory(name=f"irms_{memory_id}", create=False)
-    irms = np.ndarray(shape, dtype=np.float64, buffer=irms_shm.buf)
-
-    logger.debug("Interpolating bkg to sharemem")
-    ifunc = RegularGridInterpolator((rows, cols), vals)
-    interp_bkg = np.array(ifunc((gr, gc)), dtype=np.float64)
-    ibkg[ymin:ymax, :] = interp_bkg
-    del ifunc, interp_bkg
-    logger.debug(" ... done writing bkg")
-
-    # wait for all to complete
-    i = barrier.wait()
-    if i == 0:
-        barrier.reset()
-
-    logger.debug("background subtraction")
-    data[0 + ymin - data_row_min : data.shape[0] - (data_row_max - ymax), :] -= ibkg[
-        ymin:ymax, :
-    ]
-    logger.debug(".. done ")
-
-    # reset/recycle the vals array
-    vals[:] = 0
-
-    for i, row in enumerate(rows):
-        for j, col in enumerate(cols):
-            r_min, r_max, c_min, c_max = box(row, col)
-            new = data[r_min:r_max, c_min:c_max]
-            new = np.ravel(new)
-            _, rms = sigmaclip(new, 3, 3)
-            vals[i, j] = rms
-
-    logger.debug("Interpolating rms to sharemem")
-    ifunc = RegularGridInterpolator((rows, cols), vals)
-    interp_rms = np.array(ifunc((gr, gc)), dtype=np.float64)
-    irms[ymin:ymax, :] = interp_rms
-    del ifunc, interp_rms
-    logger.debug(" .. done writing rms")
-
-    if domask:
-        # wait for all to complete
-        i = barrier.wait()
-        if i == 0:
-            barrier.reset()
-
-        logger.debug("applying mask")
-        mask = ~np.isfinite(
-            data[0 + ymin - data_row_min : data.shape[0] - (data_row_max - ymax), :]
-        )
-        ibkg[ymin:ymax, :][mask] = np.nan
-        irms[ymin:ymax, :][mask] = np.nan
-        logger.debug("... done applying mask")
-    logger.debug(
-        "rows {0}-{1} finished at {2}".format(
-            ymin, ymax, strftime("%Y-%m-%d %H:%M:%S", gmtime())
-        )
-    )
-    return
+        # force float64 for consistency
+        return np.array(data, dtype=np.float64)
 
 
-def filter_mc_sharemem(
-    filename, step_size, box_size, cores, shape, nslice=None, domask=True, cube_index=0
+def filter_grid(
+    filename, step_size, box_size, cores, shape, domask=True, cube_index=0
 ):
     """
     Calculate the background and noise images corresponding to the input file.
-    The calculation is done via a box-car approach and uses multiple cores and
-    shared memory.
+    The calculation is done via a box-car approach, at the points of a grid, and
+    interpolated to all the pixels. The work is shared between threads, which is
+    possible because the functions that do most of it are compiled by numba and
+    release the GIL.
 
     Parameters
     ----------
@@ -330,10 +255,6 @@ def filter_mc_sharemem(
     cores : int
         Number of cores to use. If None then use all available.
 
-    nslice : int
-        The image will be divided into this many horizontal stripes for
-        processing. Default = None = equal to cores
-
     shape : (int, int)
         The shape of the image in the given file.
 
@@ -348,86 +269,48 @@ def filter_mc_sharemem(
     bkg, rms : numpy.ndarray
         The interpolated background and noise images.
     """
-
     if cores is None:
         cores = multiprocessing.cpu_count()
-    if (nslice is None) or (cores == 1):
-        nslice = cores
-
-    img_y, img_x = shape
-
     logger.info("using {0} cores".format(cores))
-    logger.info("using {0} stripes".format(nslice))
 
-    if nslice > 1:
-        # box widths should be multiples of the step_size, and not zero
-        width_y = int(max(img_y / nslice / step_size[1], 1) * step_size[1])
+    data = load_plane(filename, shape, cube_index)
+    rows = np.array([*range(0, shape[0], step_size[0]), shape[0]])
+    cols = np.array([*range(0, shape[1], step_size[1]), shape[1]])
+    box_size = (int(box_size[0]), int(box_size[1]))
 
-        # locations of the box edges
-        ymins = list(range(0, img_y, width_y))
-        ymaxs = list(range(width_y, img_y, width_y))
-        ymaxs.append(img_y)
-    else:
-        ymins = [0]
-        ymaxs = [img_y]
-
-    logger.debug("ymins {0}".format(ymins))
-    logger.debug("ymaxs {0}".format(ymaxs))
-
-    args = []
-    for region in zip(ymins, ymaxs):
-        args.append((filename, region, step_size, box_size, shape, domask, cube_index))
-
-    exit = False
-    try:
-        global memory_id
-        memory_id = str(uuid.uuid4())
-        if (
-            "Darwin" in platform.system()
-        ):  # Some python installs on OSX limit filenames to 32 chars
-            memory_id = memory_id[:23]
-        nbytes = np.prod(shape) * np.float64(1).nbytes
-        ibkg = SharedMemory(name=f"ibkg_{memory_id}", create=True, size=nbytes)
-        irms = SharedMemory(name=f"irms_{memory_id}", create=True, size=nbytes)
-
-        # start a new process for each task, hopefully to reduce residual
-        # memory use
-        method = "spawn"
-        if sys.platform.startswith("linux"):
-            method = "fork"
-        ctx = multiprocessing.get_context(method)
-        barrier = ctx.Barrier(parties=len(ymaxs))
-        pool = ctx.Pool(
-            processes=cores,
-            maxtasksperchild=1,
-            initializer=init,
-            initargs=(barrier, memory_id),
+    def run(func, size, *args):
+        """Call func for all of range(size), in small parts that share the threads"""
+        edges = np.linspace(0, size, min(size, 16 * cores) + 1).astype(int)
+        parts = pool.map(
+            lambda start, stop: func(start, stop, *args), edges[:-1], edges[1:]
         )
-        try:
-            # chunksize=1 ensures that we only send a single task to each
-            # process
-            pool.map_async(_sf2, args, chunksize=1).get(timeout=10000000)
-        except KeyboardInterrupt:
-            logger.error("Caught keyboard interrupt")
-            pool.close()
-            exit = True
-        else:
-            pool.close()
-            pool.join()
-            bkg = np.ndarray(shape, buffer=ibkg.buf, dtype=np.float64).astype(
-                np.float32
-            )
-            rms = np.ndarray(shape, buffer=irms.buf, dtype=np.float64).astype(
-                np.float32
-            )
-    finally:
-        ibkg.close()
-        ibkg.unlink()
-        irms.close()
-        irms.unlink()
-        if exit:
-            sys.exit(1)
-    return bkg, rms
+        # wait for all the parts, this also raises any errors
+        list(parts)
+
+    def measure(stat):
+        """Make a map of the mean (stat=0) or std (stat=1)"""
+        vals = np.empty((len(rows), len(cols)))
+        run(clip_points, vals.size, data, rows, cols, box_size, stat, vals)
+        image = np.empty(shape)
+        run(interpolate_rows, shape[0], vals, rows, cols, image)
+        return image
+
+    try:
+        with ThreadPoolExecutor(cores) as pool:
+            bkg = measure(0)
+            logger.debug("background subtraction")
+            data -= bkg
+            rms = measure(1)
+    except KeyboardInterrupt:
+        logger.error("Caught keyboard interrupt")
+        sys.exit(1)
+
+    if domask:
+        mask = ~np.isfinite(data)
+        bkg[mask] = np.nan
+        rms[mask] = np.nan
+
+    return bkg.astype(np.float32), rms.astype(np.float32)
 
 
 def filter_image(
@@ -439,7 +322,6 @@ def filter_image(
     cores=None,
     mask=True,
     compressed=False,
-    nslice=None,
     cube_index=None,
 ):
     """
@@ -467,10 +349,6 @@ def filter_image(
 
     cores : int
         Number of CPU corse to use. Default = all available
-
-    nslice : int
-        The image will be divided into this many horizontal stripes for
-        processing. Default = None = equal to cores
 
     mask : bool
         Mask the output array to contain np.nna wherever the input array is nan
@@ -524,13 +402,12 @@ def filter_image(
 
     logger.info("using grid_size {0}, box_size {1}".format(step_size, box_size))
     logger.info("on data shape {0}".format(shape))
-    bkg, rms = filter_mc_sharemem(
+    bkg, rms = filter_grid(
         im_name,
         step_size=step_size,
         box_size=box_size,
         cores=cores,
         shape=shape,
-        nslice=nslice,
         domask=mask,
         cube_index=cube_index,
     )
@@ -538,28 +415,26 @@ def filter_image(
 
     if out_base is not None:
         # add a comment to the fits header
-        header["HISTORY"] = "BANE {0}-({1})".format(__version__, __date__)
+        header["HISTORY"] = "BANE {0}".format(__version__)
 
         bkg_out = "_".join([os.path.expanduser(out_base), "bkg.fits"])
         rms_out = "_".join([os.path.expanduser(out_base), "rms.fits"])
 
-        # Test for BSCALE and scale back if needed before we write to a file
-        bscale = 1.0
-        if "BSCALE" in header:
-            bscale = header["BSCALE"]
+        # Undo the scaling in the header, as it is applied again when reading the file
+        bscale, bzero = header.get("BSCALE", 1.0), header.get("BZERO", 0.0)
 
         # compress
         if compressed:
-            hdu = fits.PrimaryHDU(bkg / bscale)
+            hdu = fits.PrimaryHDU((bkg - bzero) / bscale)
             hdu.header = copy.deepcopy(header)
             hdulist = fits.HDUList([hdu])
             compress(hdulist, step_size[0], bkg_out)
             hdulist[0].header = copy.deepcopy(header)
-            hdulist[0].data = rms / bscale
+            hdulist[0].data = (rms - bzero) / bscale
             compress(hdulist, step_size[0], rms_out)
         else:
-            write_fits(bkg / bscale, header, bkg_out)
-            write_fits(rms / bscale, header, rms_out)
+            write_fits((bkg - bzero) / bscale, header, bkg_out)
+            write_fits((rms - bzero) / bscale, header, rms_out)
 
     return bkg, rms
 

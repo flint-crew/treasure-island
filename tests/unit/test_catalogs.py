@@ -9,6 +9,7 @@ import numpy as np
 from astropy import table
 from numpy.testing import assert_raises
 
+from AegeanTools import __version__
 from AegeanTools import catalogs as cat
 from AegeanTools.models import ComponentSource, IslandSource, SimpleSource
 from AegeanTools.msq2 import MarchingSquares
@@ -55,6 +56,8 @@ def test_update_meta_data():
     meta = cat.update_meta_data(meta)
     if "PROGRAM" not in meta:
         raise AssertionError()
+    if not meta["PROGVER"] == __version__:
+        raise AssertionError(f"wrong version: {meta['PROGVER']}")
 
     meta = {"DATE": 1}
     meta = cat.update_meta_data(meta)
@@ -84,8 +87,9 @@ def test_load_save_catalog():
     fout = "a_comp.csv"
     if not os.path.exists(fout):
         raise AssertionError()
-    if "test_ra" not in open(fout).readlines()[0]:
-        raise AssertionError()
+    with open(fout, "r") as f:
+        if "test_ra" not in f.readlines()[0]:
+            raise AssertionError()
     os.remove(fout)
 
     for ext in ["reg", "ann", "bla"]:
@@ -286,6 +290,26 @@ def test_write_crtf():
         raise AssertionError("CRTF islands shouldn't be supported (yet)")
 
     return
+
+
+def test_version_in_files():
+    """The annotation and region files must say which version made them"""
+    source, island = [ComponentSource()], [IslandSource()]
+    cat.writeAnn("out.ann", source, fmt="ann")
+    cat.writeAnn("out.reg", source, fmt="reg")
+    cat.writeAnn("out.reg", island, fmt="reg")
+    cat.writeCRTF("out.crtf", source, fmt="crtf")
+    for filename, program in [
+        ("out_comp.ann", "Aegean"),
+        ("out_comp.reg", "Aegean"),
+        ("out_isle.reg", "AegeanTools.catalogs"),
+        ("out_comp.crtf", "Aegean"),
+    ]:
+        with open(filename) as f:
+            lines = f.read().splitlines()
+        os.remove(filename)
+        if f"#{program} version {__version__}" not in lines:
+            raise AssertionError(f"wrong version in {filename}: {lines[:2]}")
 
 
 def test_table_to_source_list():

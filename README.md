@@ -10,16 +10,20 @@ Programs included:
 
 ## Installing
 
-AegeanTools is built and tested on python 3.8-3.10.
+AegeanTools is built and tested on python 3.10-3.13.
 
-You can install via pip using 
-`pip install git+https://github.com/PaulHancock/Aegean.git` (latest)
-`pip install AegeanTools` (stable)
+This repository is a fork of [PaulHancock/Aegean](https://github.com/PaulHancock/Aegean), with changes that are listed in the [changelog](CHANGELOG.md).
 
-Or you can clone or download the repository and then use `pip install .`
+You can install it via pip using
+`pip install git+https://github.com/flint-crew/treasure-island.git`
 
-You can use a pre-built version of AegeanTools from [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](https://hub.docker.com/r/paulhancock/aegean).
-Use `docker pull paulhancock/aegean` to pull the image.
+Or you can clone the repository and then use `pip install .` (the version number comes from the git tags, so a downloaded zip file won't work).
+
+To work on the code use [uv](https://docs.astral.sh/uv/): `uv sync` installs it into `.venv` with the versions of the dependencies that are in `uv.lock`, and `uv run pytest` runs the tests. `uv lock --upgrade` updates those versions. `pip` doesn't use `uv.lock`, and installs the newest versions instead.
+
+To build a docker image, which uses the versions in `uv.lock`, use `./containers/docker_build.sh`.
+
+`pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
 
 
 ## Help
