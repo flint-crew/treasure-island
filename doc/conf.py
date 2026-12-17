@@ -62,12 +62,9 @@ author = u'PaulHancock'
 # built documents.
 #
 # Both are taken from the installed package, whose version comes from git tags.
-from importlib.metadata import PackageNotFoundError, version as _pkg_version
-try:
-    # The full version, including alpha/beta/rc tags.
-    release = _pkg_version('AegeanTools')
-except PackageNotFoundError:
-    release = 'unknown'
+import importlib.metadata
+# The full version, including alpha/beta/rc tags.
+release = importlib.metadata.version('AegeanTools')
 # The short X.Y version.
 version = '.'.join(release.split('.')[:2])
 
