@@ -14,25 +14,49 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    # The newest stable Python is an early warning only
+    continue-on-error: ${{ matrix.python-version == 'latest' }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         # the versions of the dependencies that are in uv.lock
         dependencies: ["--locked"]
         include:
         # the newest ones instead, which is what pip installs
         - python-version: "3.13"
           dependencies: "--upgrade"
+        # the newest stable Python, with the newest dependencies since the
+        # locked ones may not have wheels for it yet
+        - python-version: latest
+          dependencies: "--upgrade"
 
     steps:
     - uses: actions/checkout@v4
       with:
         fetch-depth: 0  # hatch-vcs needs the git tags to set the version
+    # Resolve "latest" before the main setup-uv step, so its cache key names
+    # the Python that actually runs
+    - uses: astral-sh/setup-uv@v7
+      if: matrix.python-version == 'latest'
+      with:
+        enable-cache: false
+
+    - name: Pick the newest stable Python uv can install
+      id: latest
+      if: matrix.python-version == 'latest'
+      run: |
+        latest=$(uv python list --only-downloads --output-format json \
+          | jq -r '[.[] | select(.implementation == "cpython" and .variant == "default" and (.version | test("^[0-9.]+$")))][0].version')
+        echo "Using Python $latest"
+        echo "version=$latest" >> "$GITHUB_OUTPUT"
+
     - name: Install uv and Python ${{ matrix.python-version }}
       uses: astral-sh/setup-uv@v7
       with:
-        python-version: ${{ matrix.python-version }}
+        # Keep the downloaded wheels too, so a cache hit installs without PyPI
+        prune-cache: false
+        python-version: ${{ steps.latest.outputs.version || matrix.python-version }}
         enable-cache: true
     - name: Install the package
       # not editable, to test the files that are in the package
