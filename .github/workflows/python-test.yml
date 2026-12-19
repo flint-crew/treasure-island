@@ -54,6 +54,8 @@ jobs:
     - name: Install uv and Python ${{ matrix.python-version }}
       uses: astral-sh/setup-uv@v7
       with:
+        # Keep the downloaded wheels too, so a cache hit installs without PyPI
+        prune-cache: false
         python-version: ${{ steps.latest.outputs.version || matrix.python-version }}
         enable-cache: true
     - name: Install the package
