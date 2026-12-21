@@ -287,7 +287,7 @@ def truth_catalogue(sim, peak, a, b, pa):
 BLIND_SEEDS = {"model": 1, "beam": 2, "white": 3}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def blind_metrics(noise, docov, seed=None):
     """
     Blind source finding of 144 extended sources, in noise that is correlated as
@@ -301,7 +301,7 @@ def blind_metrics(noise, docov, seed=None):
     return metrics
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def point_metrics(snr, seed=None):
     """
     Blind source finding of 144 point sources with the given peak, in the noise
@@ -324,7 +324,7 @@ def point_metrics(snr, seed=None):
     return metrics
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def noise_metrics(seeds=NOISE_SEEDS):
     """Blind source finding in images of the noise that the default mode assumes"""
     detections = 0
@@ -335,7 +335,7 @@ def noise_metrics(seeds=NOISE_SEEDS):
     return {"false_detections": detections}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def pair_metrics(snr, separation, seed=None):
     """
     Blind source finding of 100 pairs of equal point sources, separated by the
@@ -364,7 +364,7 @@ def pair_metrics(snr, separation, seed=None):
     }
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def priorized_metrics(stage, seed=None):
     """
     Priorized fitting of 144 extended sources from a catalogue of their true

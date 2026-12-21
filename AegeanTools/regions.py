@@ -18,7 +18,7 @@ from astropy.io import fits
 __author__ = "Paul Hancock"
 
 
-class Region(object):
+class Region:
     """
     A Region object represents a footprint on the sky. This is done in a way
     similar to a MOC. The region is stored as a list of healpix pixels,

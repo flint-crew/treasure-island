@@ -21,7 +21,7 @@ def test_ra2dec():
     for ra in ["14:21:45.003", "-12 04 22", "-00 01 12.003"]:
         ans = at.ra2dec(ra)
         desired = Angle(ra, unit=u.hourangle).hour * 15
-        assert_approx_equal(ans, desired, "{0} != {1}".format(ans, desired))
+        assert_approx_equal(ans, desired, f"{ans} != {desired}")
 
 
 def test_dec2dec():
@@ -30,7 +30,7 @@ def test_dec2dec():
     for dec in ["+14:21:45.003", "-99 04 22", "-00 01 23.456", "00 01"]:
         ans = at.dec2dec(dec)
         desired = Angle(dec, unit=u.degree).degree
-        assert_approx_equal(ans, desired, err_msg="{0} != {1}".format(ans, desired))
+        assert_approx_equal(ans, desired, err_msg=f"{ans} != {desired}")
 
 
 def test_dec2dms():
@@ -43,7 +43,7 @@ def test_dec2dms():
     ]:
         ans = at.dec2dms(dec)
         if not ans == dstr:
-            raise AssertionError("{0} != {1}".format(ans, dstr))
+            raise AssertionError(f"{ans} != {dstr}")
 
 
 def test_dec2hms():
@@ -57,7 +57,7 @@ def test_dec2hms():
     ]:
         ans = at.dec2hms(dec)
         if not ans == dstr:
-            raise AssertionError("{0} != {1}".format(ans, dstr))
+            raise AssertionError(f"{ans} != {dstr}")
 
 
 def test_gcd():
@@ -75,9 +75,7 @@ def test_gcd():
         assert_almost_equal(
             ans,
             dist,
-            err_msg="{0:5.2f},{1:5.2f} <-> {2:5.2f},{3:5.2f} == {4:g} != {5:g}".format(
-                ra1, dec1, ra2, dec2, dist, ans
-            ),
+            err_msg=f"{ra1:5.2f},{dec1:5.2f} <-> {ra2:5.2f},{dec2:5.2f} == {dist:g} != {ans:g}",
         )
 
 
@@ -93,9 +91,7 @@ def test_bear():
         assert_almost_equal(
             ans,
             bear,
-            err_msg="{0:5.2f},{1:5.2f} <-> {2:5.2f},{3:5.2f} == {4:g} != {5:g}".format(
-                ra1, dec1, ra2, dec2, bear, ans
-            ),
+            err_msg=f"{ra1:5.2f},{dec1:5.2f} <-> {ra2:5.2f},{dec2:5.2f} == {bear:g} != {ans:g}",
         )
 
 

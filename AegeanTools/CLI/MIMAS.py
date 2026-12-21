@@ -241,7 +241,7 @@ def main():
     group4.add_argument(
         "--version",
         action="version",
-        version="%(prog)s {0}".format(__version__),
+        version=f"%(prog)s {__version__}",
     )
     group4.add_argument(
         "--cite",
@@ -267,7 +267,7 @@ def main():
     # get the MIMAS logger
     logging_level = logging.DEBUG if results.debug else logging.INFO
     logger.setLevel(level=logging_level)
-    logger.info("This is MIMAS {0}".format(__version__))
+    logger.info(f"This is MIMAS {__version__}")
 
     if len(results.fits_mask) > 0:
         logger.info("The --fitsmask option is not yet implemented.")
@@ -290,11 +290,7 @@ def main():
 
     if results.area is not None:
         region = MIMAS.Region.load(results.area)
-        print(
-            "{0} represents an area of {1} deg^2".format(
-                results.area, region.get_area()
-            )
-        )
+        print(f"{results.area} represents an area of {region.get_area()} deg^2")
         return 0
 
     if len(results.intersect) > 0:

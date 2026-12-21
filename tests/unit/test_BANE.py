@@ -128,7 +128,7 @@ def test_ND_images():
     fname = fbase.format(5)
     try:
         BANE.filter_image(fname, out_base=outbase)
-    except Exception as e:
+    except Exception:
         pass
     else:
         raise AssertionError("BANE failed on 5d image in unexpected way")
@@ -152,7 +152,7 @@ def test_slice():
     # die niecely when using an invalid cube_index
     try:
         BANE.filter_image(fname, out_base=None, cube_index=3)
-    except Exception as e:
+    except Exception:
         raise AssertionError("BANE didn't die safely with cube_index=3")
 
 
@@ -196,10 +196,10 @@ def test_quantitative():
     os.remove(rms)
     os.remove(bkg)
     if not np.allclose(r1, r2, atol=0.01, equal_nan=True):
-        raise AssertionError("rms is wrong {0}".format(np.nanmax(np.abs(r1 - r2))))
+        raise AssertionError(f"rms is wrong {np.nanmax(np.abs(r1 - r2))}")
 
     if not np.allclose(b1, b2, atol=0.01, equal_nan=True):
-        raise AssertionError("bkg is wrong {0}".format(np.nanmax(np.abs(b1 - b2))))
+        raise AssertionError(f"bkg is wrong {np.nanmax(np.abs(b1 - b2))}")
 
     return
 

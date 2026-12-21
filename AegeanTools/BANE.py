@@ -226,7 +226,7 @@ def load_plane(filename, shape, cube_index):
         elif naxis == 4:
             data = hdus[0].section[0, cube_index, rows, cols]
         else:
-            logger.error("Too many NAXIS for me {0}".format(naxis))
+            logger.error(f"Too many NAXIS for me {naxis}")
             logger.error("fix your file to be more sane")
             raise Exception("Too many NAXIS")
         # force float64 for consistency
@@ -271,7 +271,7 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
     """
     if cores is None:
         cores = multiprocessing.cpu_count()
-    logger.info("using {0} cores".format(cores))
+    logger.info(f"using {cores} cores")
 
     data = load_plane(filename, shape, cube_index)
     rows = np.array([*range(0, shape[0], step_size[0]), shape[0]])
@@ -378,9 +378,7 @@ def filter_image(
         naxis3 = header["NAXIS3"]
         if cube_index >= naxis3:
             logger.error(
-                "3rd dimension has len {0} but index {1} was passed".format(
-                    naxis3, cube_index
-                )
+                f"3rd dimension has len {naxis3} but index {cube_index} was passed"
             )
             return None
 
@@ -395,13 +393,11 @@ def filter_image(
         if not step_size[0] == step_size[1]:
             step_size = (min(step_size), min(step_size))
             logger.info(
-                "Changing grid to be {0} so we can compress the output".format(
-                    step_size
-                )
+                f"Changing grid to be {step_size} so we can compress the output"
             )
 
-    logger.info("using grid_size {0}, box_size {1}".format(step_size, box_size))
-    logger.info("on data shape {0}".format(shape))
+    logger.info(f"using grid_size {step_size}, box_size {box_size}")
+    logger.info(f"on data shape {shape}")
     bkg, rms = filter_grid(
         im_name,
         step_size=step_size,
@@ -415,7 +411,7 @@ def filter_image(
 
     if out_base is not None:
         # add a comment to the fits header
-        header["HISTORY"] = "BANE {0}".format(__version__)
+        header["HISTORY"] = f"BANE {__version__}"
 
         bkg_out = "_".join([os.path.expanduser(out_base), "bkg.fits"])
         rms_out = "_".join([os.path.expanduser(out_base), "rms.fits"])
@@ -509,5 +505,5 @@ def write_fits(data, header, file_name):
     hdu.header = header
     hdulist = fits.HDUList([hdu])
     hdulist.writeto(file_name, overwrite=True)
-    logger.info("Wrote {0}".format(file_name))
+    logger.info(f"Wrote {file_name}")
     return

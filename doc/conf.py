@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # AegeanTools documentation build configuration file, created by
 # sphinx-quickstart on Wed Dec 27 14:54:34 2017.

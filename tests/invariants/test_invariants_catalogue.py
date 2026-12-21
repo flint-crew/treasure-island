@@ -45,7 +45,7 @@ BLIND = ["real", "psf", "pairs"]
 PRIORIZED = ["priorized 1", "priorized 2", "priorized 3"]
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def catalogue(name):
     """
     The components and islands of one of the catalogues, which is only made once.

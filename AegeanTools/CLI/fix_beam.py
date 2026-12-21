@@ -63,17 +63,17 @@ def main(argv=None):
         parser.print_help()
         sys.exit()
 
-    print("Updating {0} -> {1}".format(results.infile, results.outfile))
+    print(f"Updating {results.infile} -> {results.outfile}")
 
     hdulist = load_file_or_hdu(results.infile)
     found = search_beam(hdulist)
 
     if found:
         fix_aips_header(hdulist[0].header)
-        hdulist[0].header["HISTORY"] = "fix_beam.py by {0}".format(__institute__)
+        hdulist[0].header["HISTORY"] = f"fix_beam.py by {__institute__}"
         print("Header has been updated")
         hdulist.writeto(results.outfile, overwrite=True)
-        print("Wrote {0}".format(results.outfile))
+        print(f"Wrote {results.outfile}")
     else:
         print("Header has not been updated")
 
