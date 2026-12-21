@@ -97,7 +97,7 @@ def main():
         "--progress",
         default=False,
         action="store_true",
-        help="Provide a progress bar as islands are being fit." " [default: False]",
+        help="Provide a progress bar as islands are being fit. [default: False]",
     )
 
     # Input
@@ -107,14 +107,14 @@ def main():
         dest="rms",
         type=float,
         default=None,
-        help="Assume a single image noise of rms." " [default: None]",
+        help="Assume a single image noise of rms. [default: None]",
     )
     group2.add_argument(
         "--forcebkg",
         dest="bkg",
         type=float,
         default=None,
-        help="Assume a single image background of bkg." " [default: None]",
+        help="Assume a single image background of bkg. [default: None]",
     )
     group1.add_argument(
         "--cores",
@@ -166,7 +166,7 @@ def main():
         dest="outfile",
         default=None,
         type=str,
-        help="Destination of Aegean catalog output. " "[default: No output]",
+        help="Destination of Aegean catalog output. [default: No output]",
     )
     group3.add_argument(
         "--table",
@@ -189,14 +189,14 @@ def main():
         dest="blank",
         action="store_true",
         default=False,
-        help="Create a blanked output image. " "[Only works if cores=1].",
+        help="Create a blanked output image. [Only works if cores=1].",
     )
     group3.add_argument(
         "--colprefix",
         dest="column_prefix",
         default=None,
         type=str,
-        help='Prepend each column name with "prefix_". ' "[Default = prepend nothing]",
+        help='Prepend each column name with "prefix_". [Default = prepend nothing]',
     )
 
     # SF config options
@@ -215,14 +215,14 @@ def main():
         dest="innerclip",
         type=float,
         default=5,
-        help="The clipping value (in sigmas) for seeding " "islands. [default: 5]",
+        help="The clipping value (in sigmas) for seeding islands. [default: 5]",
     )
     group4.add_argument(
         "--floodclip",
         dest="outerclip",
         type=float,
         default=4,
-        help="The clipping value (in sigmas) for growing " "islands. [default: 4]",
+        help="The clipping value (in sigmas) for growing islands. [default: 4]",
     )
     group4.add_argument(
         "--island",
@@ -237,14 +237,14 @@ def main():
         dest="nopositive",
         action="store_true",
         default=False,
-        help="Don't report sources with positive fluxes. " "[default: false]",
+        help="Don't report sources with positive fluxes. [default: false]",
     )
     group4.add_argument(
         "--negative",
         dest="negative",
         action="store_true",
         default=False,
-        help="Report sources with negative fluxes. " "[default: false]",
+        help="Report sources with negative fluxes. [default: false]",
     )
     group4.add_argument(
         "--region",
@@ -266,7 +266,7 @@ def main():
     # priorized fitting
     group5 = parser.add_argument_group(
         "Priorized Fitting config options",
-        "in addition to the above source " "fitting options",
+        "in addition to the above source fitting options",
     )
     group5.add_argument(
         "--priorized",
@@ -355,7 +355,7 @@ def main():
         dest="file_versions",
         action="store_true",
         default=False,
-        help="Show the file versions of relevant modules. " "[default: false]",
+        help="Show the file versions of relevant modules. [default: false]",
     )
     group6.add_argument(
         "--cite",
@@ -426,8 +426,7 @@ def main():
     # check for nopositive/negative conflict
     if options.nopositive and not options.negative:
         logger.warning(
-            "Requested no positive sources, but no negative sources. "
-            "Nothing to find."
+            "Requested no positive sources, but no negative sources. Nothing to find."
         )
         return 0
 
@@ -573,7 +572,7 @@ def main():
             if options.ratio < 1:
                 logger.error("ratio <1 is not advised. Have fun!")
         if options.input is None:
-            logger.error("Must specify input catalog when " "--priorized is selected")
+            logger.error("Must specify input catalog when --priorized is selected")
             return 1
         if not os.path.exists(options.input):
             logger.error("{0} not found".format(options.input))
@@ -583,7 +582,7 @@ def main():
         logger.info("Stage = {0}".format(options.priorized))
         if options.doislandflux:
             logger.warning(
-                "--island requested but not yet supported for " "priorized fitting"
+                "--island requested but not yet supported for priorized fitting"
             )
         sf.priorized_fit_islands(
             filename,

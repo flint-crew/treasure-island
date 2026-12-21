@@ -58,7 +58,8 @@ def class_members(full, cls):
     # only when the package says how it is made: what python and other packages
     # take can change with their versions
     if any(
-        k.__module__.startswith("AegeanTools") and ("__init__" in vars(k) or "__new__" in vars(k))
+        k.__module__.startswith("AegeanTools")
+        and ("__init__" in vars(k) or "__new__" in vars(k))
         for k in cls.__mro__
     ):
         line += " " + parameters(cls)
@@ -69,7 +70,9 @@ def class_members(full, cls):
         if isinstance(member, (classmethod, staticmethod)):
             kind = type(member).__name__
             skip = 1 if kind == "classmethod" else 0
-            lines.append(f"{full}.{attribute} [{kind}] {parameters(member.__func__, skip)}")
+            lines.append(
+                f"{full}.{attribute} [{kind}] {parameters(member.__func__, skip)}"
+            )
         elif isinstance(member, property):
             lines.append(f"{full}.{attribute} [property]")
         elif inspect.isfunction(member):
@@ -87,7 +90,8 @@ def members(module):
             continue
         full = f"{module.__name__}.{name}"
         defined_here = (
-            getattr(getattr(value, "py_func", value), "__module__", None) == module.__name__
+            getattr(getattr(value, "py_func", value), "__module__", None)
+            == module.__name__
         )
         if inspect.isclass(value):
             if defined_here:
@@ -95,7 +99,9 @@ def members(module):
         elif callable(value):
             if defined_here:
                 lines.append(f"{full} {parameters(value)}")
-        elif isinstance(value, bool) or not isinstance(value, (int, float, str, tuple, list, dict)):
+        elif isinstance(value, bool) or not isinstance(
+            value, (int, float, str, tuple, list, dict)
+        ):
             continue
         elif module.__name__ == "AegeanTools.flags":
             # the values are written to the catalogues
@@ -112,7 +118,11 @@ def test_python_names(update_pinned):
         for info in pkgutil.walk_packages(AegeanTools.__path__, "AegeanTools.")
         if not any(part.startswith("_") for part in info.name.split("."))
     ]
-    for needed in ["AegeanTools.source_finder", "AegeanTools.BANE_fft", "AegeanTools.CLI.aegean"]:
+    for needed in [
+        "AegeanTools.source_finder",
+        "AegeanTools.BANE_fft",
+        "AegeanTools.CLI.aegean",
+    ]:
         if needed not in modules:
             raise AssertionError(f"{needed} was not found, only {modules}")
     lines = []
@@ -154,7 +164,9 @@ def options(function, monkeypatch):
         if getattr(action.type, "__name__", None):
             details.append(action.type.__name__)
         if action.choices:
-            details.append("one of " + "|".join(str(choice) for choice in action.choices))
+            details.append(
+                "one of " + "|".join(str(choice) for choice in action.choices)
+            )
         names = ", ".join(action.option_strings) or f"<{action.dest}>"
         lines.append(f"{names} [{', '.join(details)}]")
     return sorted(lines)
@@ -171,5 +183,7 @@ def test_program_options(update_pinned, monkeypatch):
         raise AssertionError(f"only found the programs {sorted(programs)}")
     lines = []
     for name in sorted(programs, key=str.lower):
-        lines += [f"{name} {line}" for line in options(programs[name].load(), monkeypatch)]
+        lines += [
+            f"{name} {line}" for line in options(programs[name].load(), monkeypatch)
+        ]
     pinning.check_lines(lines, "program_options", update_pinned)

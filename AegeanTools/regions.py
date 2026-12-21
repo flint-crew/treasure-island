@@ -370,9 +370,7 @@ class Region(object):
                     line = "fk5; polygon("
                     # the following int() gets around some problems with
                     # np.int64 that exist prior to numpy v 1.8.1
-                    vectors = list(
-                        zip(*hp.boundaries(2**d, int(p), step=1, nest=True))
-                    )
+                    vectors = list(zip(*hp.boundaries(2**d, int(p), step=1, nest=True)))
                     positions = []
                     for sky in self.vec2sky(np.array(vectors), degrees=True):
                         ra, dec = sky

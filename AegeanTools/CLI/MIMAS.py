@@ -33,7 +33,7 @@ def main():
         metavar="N",
         default=8,
         type=int,
-        help="maximum nside=2**N to be used to represent this" " region. [Default=8]",
+        help="maximum nside=2**N to be used to represent this region. [Default=8]",
     )
     group1.add_argument(
         "+r",
@@ -43,7 +43,7 @@ def main():
         type=str,
         metavar="filename",
         nargs="*",
-        help="add a region specified by the given file " "(.mim format)",
+        help="add a region specified by the given file (.mim format)",
     )
     group1.add_argument(
         "-r",
@@ -53,7 +53,7 @@ def main():
         type=str,
         metavar="filename",
         nargs="*",
-        help="exclude a region specified by the given file " "(.mim format)",
+        help="exclude a region specified by the given file (.mim format)",
     )
     # add/remove circles
     group1.add_argument(
@@ -96,14 +96,14 @@ def main():
         type=float,
         metavar=("ra", "dec"),
         nargs="*",
-        help="remove a polygon from this region " "(decimal degrees)",
+        help="remove a polygon from this region (decimal degrees)",
     )
     group1.add_argument(
         "-g",
         dest="galactic",
         action="store_true",
         default=False,
-        help="Interpret input coordinates are galactic " "instead of equatorial.",
+        help="Interpret input coordinates are galactic instead of equatorial.",
     )
 
     group2 = parser.add_argument_group("Using already created regions")
@@ -156,7 +156,7 @@ def main():
         type=str,
         default=[],
         metavar=("region.mim",),
-        help="Write out the intersection of the given " "regions.",
+        help="Write out the intersection of the given regions.",
     )
     group2.add_argument(
         "--area",
@@ -175,7 +175,7 @@ def main():
         metavar=("region.mim", "INCAT", "OUTCAT"),
         nargs=3,
         default=[],
-        help="use region.mim as a mask on INCAT, " "writing OUTCAT",
+        help="use region.mim as a mask on INCAT, writing OUTCAT",
     )
     group3.add_argument(
         "--maskimage",
@@ -185,7 +185,7 @@ def main():
         metavar=("region.mim", "file.fits", "masked.fits"),
         nargs=3,
         default=[],
-        help="use region.mim to mask the image file.fits " "and write masekd.fits",
+        help="use region.mim to mask the image file.fits and write masekd.fits",
     )
     group3.add_argument(
         "--fitsmask",
@@ -216,8 +216,7 @@ def main():
         metavar=("RA_name", "DEC_name"),
         nargs=2,
         default=("ra", "dec"),
-        help="The name of the columns which contain the "
-        "RA/DEC data. Default=(ra,dec).",
+        help="The name of the columns which contain the RA/DEC data. Default=(ra,dec).",
     )
 
     group4 = parser.add_argument_group("Extra options")

@@ -29,7 +29,7 @@ __author__ = "Paul Hancock"
 filewcs = None
 
 
-class Dummy():
+class Dummy:
     """
     A state storage class for MIMAS to work with.
 
@@ -89,7 +89,7 @@ def galactic2fk5(l, b):
     ra, dec : float
         FK5 ecliptic coordinates in radians.
     """
-    a = SkyCoord(l, b, unit=(u.radian, u.radian), frame='galactic')
+    a = SkyCoord(l, b, unit=(u.radian, u.radian), frame="galactic")
     return a.fk5.ra.radian, a.fk5.dec.radian
 
 
@@ -118,12 +118,12 @@ def mask_plane(data, wcs, region, negate=False):
         The original array, but masked as required.
     """
     # create an array but don't set the values (they are random)
-    indexes = np.empty((data.shape[0]*data.shape[1], 2), dtype=int)
+    indexes = np.empty((data.shape[0] * data.shape[1], 2), dtype=int)
     idx = np.array([(j, 0) for j in range(data.shape[1])])
     j = data.shape[1]
     for i in range(data.shape[0]):
         idx[:, 1] = i
-        indexes[i*j:(i+1)*j] = idx
+        indexes[i * j : (i + 1) * j] = idx
 
     # put ALL the pixles into our vectorized functions
     # and minimise our overheads
@@ -168,8 +168,7 @@ def mask_file(regionfile, infile, outfile, negate=False):
         raise AssertionError("Cannot locate fits file {0}".format(infile))
     im = pyfits.open(infile)
     if not os.path.exists(regionfile):
-        raise AssertionError(
-            "Cannot locate region file {0}".format(regionfile))
+        raise AssertionError("Cannot locate region file {0}".format(regionfile))
     region = Region.load(regionfile)
     try:
         wcs = pywcs.WCS(im[0].header, naxis=2)
@@ -193,7 +192,7 @@ def mask_file(regionfile, infile, outfile, negate=False):
     return
 
 
-def mask_table(region, table, negate=False, racol='ra', deccol='dec'):
+def mask_table(region, table, negate=False, racol="ra", deccol="dec"):
     """
     Apply a given mask (region) to the table, removing all the rows with ra/dec
     inside the region. If negate=False then remove the rows with ra/dec outside
@@ -228,9 +227,7 @@ def mask_table(region, table, negate=False, racol='ra', deccol='dec'):
     return table[mask]
 
 
-def mask_catalog(regionfile, infile, outfile,
-                 negate=False,
-                 racol='ra', deccol='dec'):
+def mask_catalog(regionfile, infile, outfile, negate=False, racol="ra", deccol="dec"):
     """
     Apply a region file as a mask to a catalog, removing all the rows with
     ra/dec inside the region. If negate=False then remove the rows with ra/dec
@@ -266,8 +263,7 @@ def mask_catalog(regionfile, infile, outfile,
     region = Region.load(regionfile)
     logger.info("Loading catalog from {0}".format(infile))
     table = load_table(infile)
-    masked_table = mask_table(
-        region, table, negate=negate, racol=racol, deccol=deccol)
+    masked_table = mask_table(region, table, negate=negate, racol=racol, deccol=deccol)
     write_table(masked_table, outfile)
     return
 
@@ -304,7 +300,7 @@ def mim2fits(mimfile, fitsfile):
         Output file.
     """
     region = Region.load(mimfile)
-    region.write_fits(fitsfile, moctool='MIMAS {0}'.format(__version__))
+    region.write_fits(fitsfile, moctool="MIMAS {0}".format(__version__))
     logger.info("Converted {0} -> {1}".format(mimfile, fitsfile))
     return
 
@@ -364,7 +360,7 @@ def box2poly(line):
     poly : [ra, dec, ...]
         The corners of the box in clockwise order from top left.
     """
-    words = re.split('[(\s,)]', line)
+    words = re.split("[(\s,)]", line)
     ra = words[1]
     dec = words[2]
     width = words[3]
@@ -374,13 +370,13 @@ def box2poly(line):
     else:
         ra = Angle(ra, unit=u.degree)
     dec = Angle(dec, unit=u.degree)
-    width = Angle(float(width[:-1])/2, unit=u.arcsecond)  # strip the "
-    height = Angle(float(height[:-1])/2, unit=u.arcsecond)  # strip the "
+    width = Angle(float(width[:-1]) / 2, unit=u.arcsecond)  # strip the "
+    height = Angle(float(height[:-1]) / 2, unit=u.arcsecond)  # strip the "
     center = SkyCoord(ra, dec)
-    tl = center.ra.degree+width.degree, center.dec.degree+height.degree
-    tr = center.ra.degree-width.degree, center.dec.degree+height.degree
-    bl = center.ra.degree+width.degree, center.dec.degree-height.degree
-    br = center.ra.degree-width.degree, center.dec.degree-height.degree
+    tl = center.ra.degree + width.degree, center.dec.degree + height.degree
+    tr = center.ra.degree - width.degree, center.dec.degree + height.degree
+    bl = center.ra.degree + width.degree, center.dec.degree - height.degree
+    br = center.ra.degree - width.degree, center.dec.degree - height.degree
     return np.ravel([tl, tr, br, bl]).tolist()
 
 
@@ -398,7 +394,7 @@ def circle2circle(line):
     circle : [ra, dec, radius]
         The center and radius of the circle.
     """
-    words = re.split('[(,\s)]', line)
+    words = re.split("[(,\s)]", line)
     ra = words[1]
     dec = words[2]
     radius = words[3][:-1]  # strip the "
@@ -428,12 +424,12 @@ def poly2poly(line):
     poly : [ra, dec, ...]
         The coordinates of the polygon.
     """
-    words = re.split('[(\s,)]', line)
+    words = re.split("[(\s,)]", line)
     ras = np.array(words[1::2])
     decs = np.array(words[2::2])
     coords = []
     for ra, dec in zip(ras, decs):
-        if ra.strip() == '' or dec.strip() == '':
+        if ra.strip() == "" or dec.strip() == "":
             continue
         if ":" in ra:
             pos = SkyCoord(Angle(ra, unit=u.hour), Angle(dec, unit=u.degree))
@@ -461,18 +457,17 @@ def reg2mim(regfile, mimfile, maxdepth):
 
     """
     logger.info("Reading regions from {0}".format(regfile))
-    with open(regfile, 'r') as f:
-        lines = [ln for ln in f if not ln.startswith('#')]
+    with open(regfile, "r") as f:
+        lines = [ln for ln in f if not ln.startswith("#")]
     poly = []
     circles = []
     for line in lines:
-        if line.startswith('box'):
+        if line.startswith("box"):
             poly.append(box2poly(line))
-        elif line.startswith('circle'):
+        elif line.startswith("circle"):
             circles.append(circle2circle(line))
-        elif line.startswith('polygon'):
-            logger.warning(
-                "Polygons break a lot, but I'll try this one anyway.")
+        elif line.startswith("polygon"):
+            logger.warning("Polygons break a lot, but I'll try this one anyway.")
             poly.append(poly2poly(line))
         else:
             logger.warning("Not sure what to do with {0}".format(line[:-1]))
@@ -523,10 +518,10 @@ def combine_regions(container):
         for c in container.include_circles:
             circles = np.radians(np.array(c))
             if container.galactic:
-                l, b, radii = circles.reshape(3, circles.shape[0]//3)
+                l, b, radii = circles.reshape(3, circles.shape[0] // 3)
                 ras, decs = galactic2fk5(l, b)
             else:
-                ras, decs, radii = circles.reshape(3, circles.shape[0]//3)
+                ras, decs, radii = circles.reshape(3, circles.shape[0] // 3)
             region.add_circles(ras, decs, radii)
 
     # remove circles
@@ -535,10 +530,10 @@ def combine_regions(container):
             r2 = Region(container.maxdepth)
             circles = np.radians(np.array(c))
             if container.galactic:
-                l, b, radii = circles.reshape(3, circles.shape[0]//3)
+                l, b, radii = circles.reshape(3, circles.shape[0] // 3)
                 ras, decs = galactic2fk5(l, b)
             else:
-                ras, decs, radii = circles.reshape(3, circles.shape[0]//3)
+                ras, decs, radii = circles.reshape(3, circles.shape[0] // 3)
             r2.add_circles(ras, decs, radii)
             region.without(r2)
 
@@ -546,14 +541,14 @@ def combine_regions(container):
     if len(container.include_polygons) > 0:
         for p in container.include_polygons:
             poly = np.radians(np.array(p))
-            poly = poly.reshape((poly.shape[0]//2, 2))
+            poly = poly.reshape((poly.shape[0] // 2, 2))
             region.add_poly(poly)
 
     # remove polygons
     if len(container.exclude_polygons) > 0:
         for p in container.exclude_polygons:
             poly = np.array(np.radians(p))
-            poly = poly.reshape((poly.shape[0]//2, 2))
+            poly = poly.reshape((poly.shape[0] // 2, 2))
             r2 = Region(container.maxdepth)
             r2.add_poly(poly)
             region.without(r2)

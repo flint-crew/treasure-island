@@ -30,6 +30,11 @@ pytestmark = pytest.mark.pinned
 def test_truth_metrics(update_pinned):
     metrics = simulate.all_metrics()
     table = Table(
-        {"metric": list(metrics), "value": [round(float(v), 4) for v in metrics.values()]}
+        {
+            "metric": list(metrics),
+            "value": [round(float(v), 4) for v in metrics.values()],
+        }
     )
-    pinning.check_table(table, "truth_metrics", update_pinned, key=("metric",), atol=1e-3)
+    pinning.check_table(
+        table, "truth_metrics", update_pinned, key=("metric",), atol=1e-3
+    )

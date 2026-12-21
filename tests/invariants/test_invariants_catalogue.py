@@ -21,7 +21,15 @@ from AegeanTools.models import ComponentSource, IslandSource, classify_catalog
 pytestmark = pytest.mark.invariant
 
 FILES = "tests/test_files/"
-ERRORS = ["err_ra", "err_dec", "err_peak_flux", "err_int_flux", "err_a", "err_b", "err_pa"]
+ERRORS = [
+    "err_ra",
+    "err_dec",
+    "err_peak_flux",
+    "err_int_flux",
+    "err_a",
+    "err_b",
+    "err_pa",
+]
 ALL_FLAGS = (
     flags.FITERRSMALL
     | flags.FITERR
@@ -42,7 +50,9 @@ def catalogue(name):
     The tests must not change the sources.
     """
     real = FILES + "1904-66_SIN.fits"
-    aux = dict(rmsin=FILES + "1904-66_SIN_rms.fits", bkgin=FILES + "1904-66_SIN_bkg.fits")
+    aux = dict(
+        rmsin=FILES + "1904-66_SIN_rms.fits", bkgin=FILES + "1904-66_SIN_bkg.fits"
+    )
     if name == "real":
         # a real image, with its islands and the negative sources
         sources = sf.SourceFinder().find_sources_in_image(
@@ -95,12 +105,20 @@ def test_ranges(name):
     components, _ = catalogue(name)
     if len(components) < 20:
         raise AssertionError(f"only {len(components)} components")
-    fail_if([repr(s) for s in components if not s.a >= s.b > 0], "a >= b > 0 is not true")
-    fail_if([s.pa for s in components if not -90 < s.pa <= 90], "pa is not in (-90, 90]")
+    fail_if(
+        [repr(s) for s in components if not s.a >= s.b > 0], "a >= b > 0 is not true"
+    )
+    fail_if(
+        [s.pa for s in components if not -90 < s.pa <= 90], "pa is not in (-90, 90]"
+    )
     fail_if([s.ra for s in components if not 0 <= s.ra < 360], "ra is not in [0, 360)")
-    fail_if([s.dec for s in components if not -90 <= s.dec <= 90], "dec is not in [-90, 90]")
+    fail_if(
+        [s.dec for s in components if not -90 <= s.dec <= 90], "dec is not in [-90, 90]"
+    )
     # the noise is blank when the source is at the edge of the noise map
-    fail_if([s.local_rms for s in components if s.local_rms <= 0], "local_rms is not > 0")
+    fail_if(
+        [s.local_rms for s in components if s.local_rms <= 0], "local_rms is not > 0"
+    )
     fail_if(
         [s.flags for s in components if s.flags < 0 or s.flags & ~ALL_FLAGS],
         "flags that are not in AegeanTools.flags",
@@ -113,7 +131,11 @@ def test_ranges(name):
     )
     measured = [s for s in components if np.isfinite(s.peak_flux)]
     fail_if(
-        [(s.peak_flux, s.int_flux) for s in measured if not s.peak_flux * s.int_flux > 0],
+        [
+            (s.peak_flux, s.int_flux)
+            for s in measured
+            if not s.peak_flux * s.int_flux > 0
+        ],
         "peak_flux and int_flux do not have the same sign",
     )
 
@@ -123,7 +145,9 @@ def test_uncertainties_are_positive_or_minus_one(name):
     components, _ = catalogue(name)
     for column in ERRORS:
         values = [getattr(s, column) for s in components]
-        fail_if([v for v in values if not (v > 0 or v == -1)], f"{column} is not > 0 or -1")
+        fail_if(
+            [v for v in values if not (v > 0 or v == -1)], f"{column} is not > 0 or -1"
+        )
 
 
 def test_unknown_uncertainties_are_flagged():
@@ -136,22 +160,36 @@ def test_unknown_uncertainties_are_flagged():
     components, _ = catalogue("real")
     unfitted = flags.NOTFIT | flags.FITERR
     if sum(1 for s in components if s.flags & unfitted) < 5:
-        raise AssertionError("there are not enough sources that were not fitted to test")
+        raise AssertionError(
+            "there are not enough sources that were not fitted to test"
+        )
     if sum(1 for s in components if s.err_a == -1 and s.err_peak_flux > 0) < 5:
-        raise AssertionError("there are not enough sources without a fitted shape to test")
+        raise AssertionError(
+            "there are not enough sources without a fitted shape to test"
+        )
     fail_if(
-        [repr(s) for s in components if s.flags & unfitted
-         and any(getattr(s, column) != -1 for column in ERRORS)],
+        [
+            repr(s)
+            for s in components
+            if s.flags & unfitted and any(getattr(s, column) != -1 for column in ERRORS)
+        ],
         "not fitted, but with an uncertainty",
     )
     fail_if(
-        [repr(s) for s in components if s.err_peak_flux == -1
-         and not s.flags & (unfitted | flags.WCSERR)],
+        [
+            repr(s)
+            for s in components
+            if s.err_peak_flux == -1 and not s.flags & (unfitted | flags.WCSERR)
+        ],
         "no uncertainty of the peak flux, and no flag that says why",
     )
     fail_if(
-        [repr(s) for s in components if s.err_a == -1
-         and not s.flags & (unfitted | flags.WCSERR | flags.FIXED2PSF)],
+        [
+            repr(s)
+            for s in components
+            if s.err_a == -1
+            and not s.flags & (unfitted | flags.WCSERR | flags.FIXED2PSF)
+        ],
         "no uncertainty of the shape, and no flag that says why",
     )
 
@@ -186,7 +224,9 @@ def test_identifiers(name):
         check_island_and_source(components)
     if len({s.uuid for s in components}) != len(components):
         raise AssertionError("uuid is not unique")
-    fail_if([s.uuid for s in components if str(uuid.UUID(s.uuid)) != s.uuid], "not a uuid")
+    fail_if(
+        [s.uuid for s in components if str(uuid.UUID(s.uuid)) != s.uuid], "not a uuid"
+    )
     if name in BLIND:
         # the components of an island are numbered from zero
         for island in {s.island for s in components}:
@@ -199,8 +239,11 @@ def test_identifiers(name):
 def test_position_strings(name):
     components, islands = catalogue(name)
     fail_if(
-        [(s.ra, s.ra_str, s.dec, s.dec_str) for s in components + islands
-         if s.ra_str != dec2hms(s.ra) or s.dec_str != dec2dms(s.dec)],
+        [
+            (s.ra, s.ra_str, s.dec, s.dec_str)
+            for s in components + islands
+            if s.ra_str != dec2hms(s.ra) or s.dec_str != dec2dms(s.dec)
+        ],
         "ra_str and dec_str are not ra and dec",
     )
 
@@ -228,9 +271,12 @@ def test_islands(name):
 def test_priorized_keeps_the_identity_of_the_input(name):
     components, _ = catalogue(name)
     given = {str(u).strip() for u in Table.read(FILES + "1904_comp.fits")["uuid"]}
-    fail_if([s.uuid for s in components if s.uuid not in given], "uuid is not in the input")
     fail_if(
-        [repr(s) for s in components if not s.flags & flags.PRIORIZED], "not flagged PRIORIZED"
+        [s.uuid for s in components if s.uuid not in given], "uuid is not in the input"
+    )
+    fail_if(
+        [repr(s) for s in components if not s.flags & flags.PRIORIZED],
+        "not flagged PRIORIZED",
     )
 
 
@@ -247,7 +293,9 @@ def test_columns_of_the_tables(extension):
             raise AssertionError(f"the {kind} table has {len(table)} rows")
         for column in ["island", "flags"]:
             if not np.array_equal(table[column], [getattr(s, column) for s in sources]):
-                raise AssertionError(f"{column} of the {kind} table is not what was written")
+                raise AssertionError(
+                    f"{column} of the {kind} table is not what was written"
+                )
 
 
 def position_error(extension):
@@ -255,7 +303,9 @@ def position_error(extension):
     components, _ = catalogue("real")
     catalogs.save_catalog("out." + extension, list(components))
     table = catalogs.load_table(f"out_comp.{extension}")
-    return 3600 * np.max(np.abs(np.asarray(table["ra"], dtype=float) - [s.ra for s in components]))
+    return 3600 * np.max(
+        np.abs(np.asarray(table["ra"], dtype=float) - [s.ra for s in components])
+    )
 
 
 @pytest.mark.parametrize("extension", ["csv", "tab", "vot"])
@@ -279,17 +329,58 @@ def test_positions_of_the_fits_table():
 def test_names_of_the_columns():
     """The names that the tables are written with, which other programs read"""
     expected = [
-        "island", "source", "background", "local_rms", "ra_str", "dec_str", "ra",
-        "err_ra", "dec", "err_dec", "peak_flux", "err_peak_flux", "int_flux",
-        "err_int_flux", "a", "err_a", "b", "err_b", "pa", "err_pa", "flags",
-        "residual_mean", "residual_std", "uuid", "psf_a", "psf_b", "psf_pa",
+        "island",
+        "source",
+        "background",
+        "local_rms",
+        "ra_str",
+        "dec_str",
+        "ra",
+        "err_ra",
+        "dec",
+        "err_dec",
+        "peak_flux",
+        "err_peak_flux",
+        "int_flux",
+        "err_int_flux",
+        "a",
+        "err_a",
+        "b",
+        "err_b",
+        "pa",
+        "err_pa",
+        "flags",
+        "residual_mean",
+        "residual_std",
+        "uuid",
+        "psf_a",
+        "psf_b",
+        "psf_pa",
     ]
     if ComponentSource.names != expected:
         raise AssertionError(f"the columns of a component are {ComponentSource.names}")
     expected = [
-        "island", "components", "background", "local_rms", "ra_str", "dec_str", "ra",
-        "dec", "peak_flux", "int_flux", "err_int_flux", "eta", "x_width", "y_width",
-        "max_angular_size", "pa", "pixels", "area", "beam_area", "flags", "uuid",
+        "island",
+        "components",
+        "background",
+        "local_rms",
+        "ra_str",
+        "dec_str",
+        "ra",
+        "dec",
+        "peak_flux",
+        "int_flux",
+        "err_int_flux",
+        "eta",
+        "x_width",
+        "y_width",
+        "max_angular_size",
+        "pa",
+        "pixels",
+        "area",
+        "beam_area",
+        "flags",
+        "uuid",
     ]
     if IslandSource.names != expected:
         raise AssertionError(f"the columns of an island are {IslandSource.names}")

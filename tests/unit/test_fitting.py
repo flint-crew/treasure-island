@@ -2,6 +2,7 @@
 """
 Test fitting.py
 """
+
 import lmfit
 import numpy as np
 from astropy.io import fits
@@ -9,31 +10,31 @@ from AegeanTools import fitting
 from AegeanTools.models import ComponentSource
 from AegeanTools.wcs_helpers import WCSHelper
 
-__author__ = 'Paul Hancock'
+__author__ = "Paul Hancock"
 
 
 def make_model():
     """Test that we can make lmfit.Parameter models"""
     model = lmfit.Parameters()
-    model.add('c0_amp', 1, vary=True)
-    model.add('c0_xo', 5, vary=True)
-    model.add('c0_yo', 5, vary=True)
-    model.add('c0_sx', 2.001, vary=False)
-    model.add('c0_sy', 2, vary=False)
-    model.add('c0_theta', 0, vary=False)
-    model.add('components', 1, vary=False)
+    model.add("c0_amp", 1, vary=True)
+    model.add("c0_xo", 5, vary=True)
+    model.add("c0_yo", 5, vary=True)
+    model.add("c0_sx", 2.001, vary=False)
+    model.add("c0_sy", 2, vary=False)
+    model.add("c0_theta", 0, vary=False)
+    model.add("components", 1, vary=False)
     return model
 
 
 def test_elliptical_gaussian():
     """Test our elliptical gaussian creation function"""
     x, y = np.indices((3, 3))
-    gauss = fitting.elliptical_gaussian(
-        x, y, amp=1, xo=0, yo=1, sx=1, sy=1, theta=0)
+    gauss = fitting.elliptical_gaussian(x, y, amp=1, xo=0, yo=1, sx=1, sy=1, theta=0)
     if np.any(np.isnan(gauss)):
         raise AssertionError()
     gauss = fitting.elliptical_gaussian(
-        x, y, amp=1, xo=0, yo=1, sx=1, sy=1, theta=np.inf)
+        x, y, amp=1, xo=0, yo=1, sx=1, sy=1, theta=np.inf
+    )
     if not (np.all(np.isnan(gauss))):
         raise AssertionError()
 
@@ -60,14 +61,14 @@ def test_hessian_shape():
         raise AssertionError()
 
     # now add another component
-    model.add('c1_amp', 1, vary=True)
-    model.add('c1_xo', 5, vary=True)
-    model.add('c1_yo', 5, vary=True)
-    model.add('c1_sx', 2.001, vary=True)
-    model.add('c1_sy', 2, vary=True)
-    model.add('c1_theta', 0, vary=True)
+    model.add("c1_amp", 1, vary=True)
+    model.add("c1_xo", 5, vary=True)
+    model.add("c1_yo", 5, vary=True)
+    model.add("c1_sx", 2.001, vary=True)
+    model.add("c1_sy", 2, vary=True)
+    model.add("c1_theta", 0, vary=True)
     nvar = 9
-    model['components'].value = 2
+    model["components"].value = 2
     Hij = fitting.hessian(model, x, y)
     if not (Hij.shape == (nvar, nvar, 10, 10)):
         raise AssertionError()
@@ -85,14 +86,14 @@ def test_jacobian_shape():
     if not (Jij.shape == (nvar, 10, 10)):
         raise AssertionError()
 
-    model.add('c1_amp', 1, vary=True)
-    model.add('c1_xo', 5, vary=True)
-    model.add('c1_yo', 5, vary=True)
-    model.add('c1_sx', 2.001, vary=True)
-    model.add('c1_sy', 2, vary=True)
-    model.add('c1_theta', 0, vary=True)
+    model.add("c1_amp", 1, vary=True)
+    model.add("c1_xo", 5, vary=True)
+    model.add("c1_yo", 5, vary=True)
+    model.add("c1_sx", 2.001, vary=True)
+    model.add("c1_sy", 2, vary=True)
+    model.add("c1_theta", 0, vary=True)
     nvar = 9
-    model['components'].value = 2
+    model["components"].value = 2
     Jij = fitting.jacobian(model, x, y)
     if not (Jij.shape == (nvar, 10, 10)):
         raise AssertionError()
@@ -109,14 +110,14 @@ def test_emp_vs_ana_jacobian():
     if not (np.max(diff) < 1e-5):
         raise AssertionError()
 
-    model.add('c1_amp', 1, vary=True)
-    model.add('c1_xo', 5, vary=True)
-    model.add('c1_yo', 5, vary=True)
-    model.add('c1_sx', 2.001, vary=True)
-    model.add('c1_sy', 2, vary=True)
-    model.add('c1_theta', 0, vary=True)
+    model.add("c1_amp", 1, vary=True)
+    model.add("c1_xo", 5, vary=True)
+    model.add("c1_yo", 5, vary=True)
+    model.add("c1_sx", 2.001, vary=True)
+    model.add("c1_sy", 2, vary=True)
+    model.add("c1_theta", 0, vary=True)
 
-    model['components'].value = 2
+    model["components"].value = 2
     emp_Jij = fitting.emp_jacobian(model, x, y)
     ana_Jij = fitting.jacobian(model, x, y)
     diff = np.abs(ana_Jij - emp_Jij)
@@ -135,14 +136,14 @@ def test_emp_vs_ana_hessian():
     if not (np.max(diff) < 1e-5):
         raise AssertionError()
 
-    model.add('c1_amp', 1, vary=True)
-    model.add('c1_xo', 5, vary=True)
-    model.add('c1_yo', 5, vary=True)
-    model.add('c1_sx', 2.001, vary=True)
-    model.add('c1_sy', 2, vary=True)
-    model.add('c1_theta', 0, vary=True)
+    model.add("c1_amp", 1, vary=True)
+    model.add("c1_xo", 5, vary=True)
+    model.add("c1_yo", 5, vary=True)
+    model.add("c1_sx", 2.001, vary=True)
+    model.add("c1_sy", 2, vary=True)
+    model.add("c1_theta", 0, vary=True)
 
-    model['components'].value = 2
+    model["components"].value = 2
     emp_Hij = fitting.emp_hessian(model, x, y)
     ana_Hij = fitting.hessian(model, x, y)
     diff = np.abs(ana_Hij - emp_Hij)
@@ -183,10 +184,10 @@ def test_fit_keeps_initial_params():
     x, y = np.indices((41, 41))
     data = fitting.ntwodgaussian_lmfit(make_elongated_model(amp=10))(x, y)
     start = make_elongated_model(amp=9, theta=10)
-    start['c0_sx'].min, start['c0_sx'].max = 1, 8
+    start["c0_sx"].min, start["c0_sx"].max = 1, 8
     before = start.dumps()
     result, _ = fitting.do_lmfit(data, start)
-    if np.isclose(result.params['c0_amp'].value, 9):
+    if np.isclose(result.params["c0_amp"].value, 9):
         raise AssertionError("nothing was fit")
     if not start.dumps() == before:
         raise AssertionError("the initial parameters were changed")
@@ -199,24 +200,23 @@ def test_covar_errors_singular():
     # A component far outside the image makes no difference to any pixel, so
     # all its derivatives are zero and the covariance matrix can't be inverted
     model = make_model()
-    model['c0_xo'].value = 1000
+    model["c0_xo"].value = 1000
     for C in [None, np.eye(100)]:
-        fitted = fitting.covar_errors(
-            model, np.ones((10, 10)), errs=1, B=None, C=C)
-        for p in ['amp', 'xo', 'yo']:
-            stderr = fitted['c0_' + p].stderr
+        fitted = fitting.covar_errors(model, np.ones((10, 10)), errs=1, B=None, C=C)
+        for p in ["amp", "xo", "yo"]:
+            stderr = fitted["c0_" + p].stderr
             if not np.isnan(stderr):
                 raise AssertionError(f"stderr of {p} is {stderr}")
-            fitted['c0_' + p].stderr = None
+            fitted["c0_" + p].stderr = None
 
 
-def make_elongated_model(amp=1, theta=25, prefix='c0_', xo=20, yo=20):
+def make_elongated_model(amp=1, theta=25, prefix="c0_", xo=20, yo=20):
     """Make a model of one elongated component for which everything is fit"""
     model = lmfit.Parameters()
     values = dict(amp=amp, xo=xo, yo=yo, sx=4, sy=2, theta=theta)
     for name, value in values.items():
         model.add(prefix + name, value, vary=True)
-    model.add('components', 1, vary=False)
+    model.add("components", 1, vary=False)
     return model
 
 
@@ -227,9 +227,9 @@ def test_theta_derivatives():
     """
     model = make_elongated_model()
     x, y = np.indices((41, 41))
-    for func in ['jacobian', 'hessian']:
+    for func in ["jacobian", "hessian"]:
         ana = getattr(fitting, func)(model, x, y)[-1]
-        emp = getattr(fitting, 'emp_' + func)(model, x, y)[-1]
+        emp = getattr(fitting, "emp_" + func)(model, x, y)[-1]
         # the empirical second derivatives are not very precise
         if not np.allclose(ana, emp, atol=1e-2 * np.max(np.abs(emp))):
             raise AssertionError(f"the theta part of the {func} is wrong")
@@ -242,7 +242,7 @@ def test_fit_finds_theta():
     data = fitting.ntwodgaussian_lmfit(truth)(x, y)
 
     start = make_elongated_model(amp=9, theta=0)
-    start['c0_sx'].value, start['c0_sy'].value = 3.1, 2.9
+    start["c0_sx"].value, start["c0_sy"].value = 3.1, 2.9
     result, _ = fitting.do_lmfit(data, start)
     model = fitting.ntwodgaussian_lmfit(result.params)(x, y)
     if not np.allclose(model, data, atol=1e-3):
@@ -251,23 +251,23 @@ def test_fit_finds_theta():
 
 def test_covar_errors_components():
     """Each component must get its own errors, not those of the first one"""
-    pars = ['amp', 'xo', 'yo', 'sx', 'sy', 'theta']
+    pars = ["amp", "xo", "yo", "sx", "sy", "theta"]
     bright = make_elongated_model(amp=100, xo=20)
-    faint = make_elongated_model(amp=10, xo=60, prefix='c1_')
+    faint = make_elongated_model(amp=10, xo=60, prefix="c1_")
     both = bright.copy()
     for p in pars:
-        both.add(faint['c1_' + p])
-    both['components'].value = 2
+        both.add(faint["c1_" + p])
+    both["components"].value = 2
     data = np.ones((81, 41))
 
     # they are too far apart to affect each other, so the errors should be the
     # same as when each of them is on its own
     both = fitting.covar_errors(both, data, errs=1, B=None)
-    for prefix, amp, xo in [('c0_', 100, 20), ('c1_', 10, 60)]:
+    for prefix, amp, xo in [("c0_", 100, 20), ("c1_", 10, 60)]:
         alone = make_elongated_model(amp=amp, xo=xo)
         alone = fitting.covar_errors(alone, data, errs=1, B=None)
         for p in pars:
-            err, expected = both[prefix + p].stderr, alone['c0_' + p].stderr
+            err, expected = both[prefix + p].stderr, alone["c0_" + p].stderr
             if not np.isclose(err, expected, rtol=1e-3):
                 raise AssertionError(f"{prefix + p}: {err} != {expected}")
 
@@ -280,16 +280,26 @@ def test_pa_error_all_angles():
     pix = 2 / 3600
     header = fits.Header()
     header.update(
-        CTYPE1='RA---SIN', CRVAL1=180.0, CRPIX1=20, CDELT1=-pix, CUNIT1='deg',
-        CTYPE2='DEC--SIN', CRVAL2=0.0, CRPIX2=20, CDELT2=pix, CUNIT2='deg',
-        BMAJ=5 * pix, BMIN=5 * pix, BPA=0.0,
+        CTYPE1="RA---SIN",
+        CRVAL1=180.0,
+        CRPIX1=20,
+        CDELT1=-pix,
+        CUNIT1="deg",
+        CTYPE2="DEC--SIN",
+        CRVAL2=0.0,
+        CRPIX2=20,
+        CDELT2=pix,
+        CUNIT2="deg",
+        BMAJ=5 * pix,
+        BMIN=5 * pix,
+        BPA=0.0,
     )
     helper = WCSHelper.from_header(header)
     for theta in np.arange(-179.5, 180):
         model = make_elongated_model(theta=theta)
         for p in model:
             model[p].stderr = 0.1
-        model['c0_theta'].stderr = 2
+        model["c0_theta"].stderr = 2
         source = ComponentSource()
         source.source = 0
         source.a, source.b, source.peak_flux, source.int_flux = 4, 2, 1, 1
@@ -302,6 +312,6 @@ def test_pa_error_all_angles():
 if __name__ == "__main__":
     # introspect and run all the functions starting with 'test'
     for f in dir():
-        if f.startswith('test'):
+        if f.startswith("test"):
             print(f)
             globals()[f]()

@@ -371,7 +371,9 @@ def test_blank_islands():
 
     # so there is nothing left to find in the blanked image
     blanked.save_image("blanked.fits")
-    found = sf.SourceFinder().find_sources_in_image("blanked.fits", cores=1, rms=0.5, bkg=0)
+    found = sf.SourceFinder().find_sources_in_image(
+        "blanked.fits", cores=1, rms=0.5, bkg=0
+    )
     os.remove("blanked.fits")
     if len(found) != 0:
         raise AssertionError(f"{len(found)} sources were found in the blanked image")

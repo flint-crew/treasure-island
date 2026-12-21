@@ -23,6 +23,7 @@ from .fits_tools import compress
 
 __author__ = "Paul Hancock"
 
+
 # NaNs have to be compared correctly, so only some of the fastmath options are safe
 @njit(nogil=True, fastmath={"reassoc", "nsz", "contract"})
 def clip_box(data, r_min, r_max, c_min, c_max, lo, hi, reps):
@@ -231,9 +232,7 @@ def load_plane(filename, shape, cube_index):
         return np.array(data, dtype=np.float64)
 
 
-def filter_grid(
-    filename, step_size, box_size, cores, shape, domask=True, cube_index=0
-):
+def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
     """
     Calculate the background and noise images corresponding to the input file.
     The calculation is done via a box-car approach, at the points of a grid, and

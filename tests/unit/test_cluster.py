@@ -2,6 +2,7 @@
 """
 Test cluster.py
 """
+
 import math
 from copy import deepcopy
 

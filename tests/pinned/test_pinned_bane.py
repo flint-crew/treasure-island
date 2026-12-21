@@ -44,7 +44,9 @@ def check_maps(name, base, update_pinned):
     ],
 )
 def test_bane(name, arguments, update_pinned, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["BANE", REAL, "--out", "out", "--cores", "2", *arguments])
+    monkeypatch.setattr(
+        sys, "argv", ["BANE", REAL, "--out", "out", "--cores", "2", *arguments]
+    )
     if BANE.main() != 0:
         raise AssertionError("BANE failed")
     check_maps(name, "out", update_pinned)

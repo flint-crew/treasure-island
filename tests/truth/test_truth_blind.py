@@ -39,7 +39,9 @@ def check(metrics, columns=simulate.COLUMNS, ratio=True, bias=True):
             wrong.append(f"only {measured} sources have an uncertainty of {name}")
         value = metrics["ratio_" + name]
         if ratio and not RATIO[0] < value < RATIO[1]:
-            wrong.append(f"the uncertainty of {name} is wrong by a factor of {value:.2f}")
+            wrong.append(
+                f"the uncertainty of {name} is wrong by a factor of {value:.2f}"
+            )
         offset = metrics["bias_" + name]
         if bias and not abs(offset) < BIAS:
             wrong.append(f"{name} is biased by {offset:+.2f} of its uncertainty")

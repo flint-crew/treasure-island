@@ -28,10 +28,14 @@ def test_priorized(stage):
     wrong = []
     for name in FITTED[stage]:
         if metrics["measured_" + name] < 0.95 * metrics["sources"]:
-            wrong.append(f"only {metrics['measured_' + name]} have an uncertainty of {name}")
+            wrong.append(
+                f"only {metrics['measured_' + name]} have an uncertainty of {name}"
+            )
         ratio = metrics["ratio_" + name]
         if not 0.8 < ratio < 1.25:
-            wrong.append(f"the uncertainty of {name} is wrong by a factor of {ratio:.2f}")
+            wrong.append(
+                f"the uncertainty of {name} is wrong by a factor of {ratio:.2f}"
+            )
         offset = metrics["bias_" + name]
         if not abs(offset) < 0.5:
             wrong.append(f"{name} is biased by {offset:+.2f} of its uncertainty")

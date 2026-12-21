@@ -9,6 +9,7 @@ BANE and MIMAS. The wcs_helpers and angle_tools modules contain many useful
 classes and methods that would be useful more generally.
 
 """
+
 __author__ = "Paul Hancock"
 
 # Written by hatch-vcs from the git tags when the package is installed

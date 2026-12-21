@@ -2,6 +2,7 @@
 """
 Module for reading at writing catalogs
 """
+
 import os
 import re
 import sqlite3
@@ -212,11 +213,7 @@ def load_catalog(filename):
     else:
         logger.info("Assuming ascii format, reading first two columns")
         with open(filename, "r") as f:
-            lines = [
-                a.strip().split()
-                for a in f.readlines()
-                if not a.startswith("#")
-            ]
+            lines = [a.strip().split() for a in f.readlines() if not a.startswith("#")]
         try:
             catalog = [(float(a[0]), float(a[1])) for a in lines]
         except ValueError as e:

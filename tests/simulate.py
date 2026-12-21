@@ -104,9 +104,19 @@ def simulate(
     pix = PIXEL / 3600
     header = fits.Header()
     header.update(
-        CTYPE1="RA---SIN", CRVAL1=180.0, CRPIX1=size / 2, CDELT1=-pix, CUNIT1="deg",
-        CTYPE2="DEC--SIN", CRVAL2=0.0, CRPIX2=size / 2, CDELT2=pix, CUNIT2="deg",
-        BMAJ=BEAM * pix, BMIN=BEAM * pix, BPA=0.0,
+        CTYPE1="RA---SIN",
+        CRVAL1=180.0,
+        CRPIX1=size / 2,
+        CDELT1=-pix,
+        CUNIT1="deg",
+        CTYPE2="DEC--SIN",
+        CRVAL2=0.0,
+        CRPIX2=size / 2,
+        CDELT2=pix,
+        CUNIT2="deg",
+        BMAJ=BEAM * pix,
+        BMIN=BEAM * pix,
+        BPA=0.0,
     )
     rng = np.random.default_rng(seed)
     image = rng.normal(size=(size, size))

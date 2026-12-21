@@ -2,6 +2,7 @@
 """
 Test MIMAS.py
 """
+
 from AegeanTools import MIMAS, __version__
 from AegeanTools.regions import Region
 from astropy.io import fits

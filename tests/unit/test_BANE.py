@@ -2,6 +2,7 @@
 """
 Test BANE.py
 """
+
 import os
 
 import numpy as np
@@ -280,7 +281,9 @@ def test_filter_grid():
             found = BANE.filter_grid("grid.fits", step, box, cores, shape)
             for name, a, b in zip(["bkg", "rms"], found, expected):
                 if not np.allclose(a, b, rtol=1e-5, atol=1e-6, equal_nan=True):
-                    raise AssertionError(f"{name} is wrong: {shape} {step} {box} {cores}")
+                    raise AssertionError(
+                        f"{name} is wrong: {shape} {step} {box} {cores}"
+                    )
     os.remove("grid.fits")
 
 

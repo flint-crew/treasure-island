@@ -22,7 +22,7 @@ def main():
         "--out",
         dest="out_base",
         type=str,
-        help="Basename for output images default: " "FileName_{bkg,rms}.fits",
+        help="Basename for output images default: FileName_{bkg,rms}.fits",
     )
     group1.add_argument(
         "--grid",
@@ -43,7 +43,7 @@ def main():
         "--cores",
         dest="cores",
         type=int,
-        help="Number of cores to use. " "Default = all available.",
+        help="Number of cores to use. Default = all available.",
     )
     group1.add_argument(
         "--slice",
@@ -66,7 +66,7 @@ def main():
         dest="clobber",
         action="store_false",
         default=True,
-        help="Don't run if output files already exist. " "Default is to run+overwrite.",
+        help="Don't run if output files already exist. Default is to run+overwrite.",
     )
     group1.add_argument(
         "--debug", dest="debug", action="store_true", help="debug mode, default=False"
@@ -121,7 +121,7 @@ def main():
         rmsout = options.out_base + "_rms.fits"
         if os.path.exists(bkgout) and os.path.exists(rmsout):
             logger.error(
-                "{0} and {1} exist and you said noclobber" "".format(bkgout, rmsout)
+                "{0} and {1} exist and you said noclobber".format(bkgout, rmsout)
             )
             logger.error("Not running")
             return 1

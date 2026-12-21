@@ -71,7 +71,7 @@ def main():
         dest="frac",
         default=0,
         type=float,
-        help="If masking, pixels above frac*peak_flux are" " masked for each source",
+        help="If masking, pixels above frac*peak_flux are masked for each source",
     )
 
     group3 = parser.add_argument_group("Catalogue options")
