@@ -11,7 +11,6 @@ from copy import deepcopy
 import numpy as np
 import pytest
 from astropy.io import fits
-from astropy.wcs import WCS
 
 from AegeanTools import fitting, flags, models
 from AegeanTools import source_finder as sf
@@ -19,6 +18,15 @@ from AegeanTools.exceptions import AegeanError
 from AegeanTools.logging import logger
 from AegeanTools.models import classify_catalog
 from AegeanTools.regions import Region
+
+try:
+    from simulate import simulate_sources
+except ImportError:
+    # pytest finds tests/simulate.py, a run of this file as a script does not
+    import sys
+
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from simulate import simulate_sources
 
 
 def test_psf_with_nans():
@@ -329,6 +337,46 @@ def test_save_image():
     os.remove(bfile)
 
 
+def test_blank_islands():
+    """
+    Blanking must remove the pixels of the islands that were found, and nothing
+    else. It used to blank whole rows, or crash on an image that is wider than
+    it is tall, which this one is.
+    """
+    filename = "tests/test_files/synthetic_test.fits"
+    kwargs = dict(cores=1, rms=0.5, bkg=0, max_summits=0)
+
+    plain = sf.SourceFinder()
+    plain.find_sources_in_image(filename, **kwargs)
+    # the pixels of the islands, as the finder makes them
+    islands = sf.find_islands(
+        plain.img, np.zeros_like(plain.img), plain.rmsimg, seed_clip=5, flood_clip=4
+    )
+    expected = np.zeros(plain.img.shape, dtype=bool)
+    for island in islands:
+        (xmin, xmax), (ymin, ymax) = island.bounding_box
+        expected[xmin:xmax, ymin:ymax] |= ~island.mask
+
+    blanked = sf.SourceFinder()
+    blanked.find_sources_in_image(filename, blank=True, **kwargs)
+    removed = np.isnan(blanked.img) & np.isfinite(plain.img)
+    if not np.any(removed):
+        raise AssertionError("nothing was blanked")
+    if not np.array_equal(removed, expected):
+        raise AssertionError(
+            f"{removed.sum()} pixels were blanked, but the islands have "
+            f"{expected.sum()}, and {np.sum(removed & ~expected)} of those blanked "
+            "are not in an island"
+        )
+
+    # so there is nothing left to find in the blanked image
+    blanked.save_image("blanked.fits")
+    found = sf.SourceFinder().find_sources_in_image("blanked.fits", cores=1, rms=0.5, bkg=0)
+    os.remove("blanked.fits")
+    if len(found) != 0:
+        raise AssertionError(f"{len(found)} sources were found in the blanked image")
+
+
 def test_esimate_lmfit_parinfo():
     """Test estimate_lmfit_parinfo"""
     sfinder = sf.SourceFinder()
@@ -503,38 +551,6 @@ def test_load_compressed_aux_files():
     except AegeanError as ae:
         raise AssertionError(ae)
     return
-
-
-def simulate_sources(pa, n=12, spacing=60, peak=60, a=10, b=6):
-    """
-    Make an image of n x n copies of an extended source, in white noise with an
-    rms of 1. The peak is in units of the rms, a/b are the FWHM in pixels, and
-    pa is in degrees. Return the filename and the true (ra, dec) of the sources
-    """
-    size, pix = spacing * (n + 1), 2 / 3600
-    header = fits.Header()
-    header.update(
-        CTYPE1="RA---SIN", CRVAL1=180.0, CRPIX1=size / 2, CDELT1=-pix, CUNIT1="deg",
-        CTYPE2="DEC--SIN", CRVAL2=0.0, CRPIX2=size / 2, CDELT2=pix, CUNIT2="deg",
-        BMAJ=5 * pix, BMIN=5 * pix, BPA=0.0,
-    )
-    rng = np.random.default_rng(1)
-    image = rng.normal(size=(size, size))
-    y, x = np.indices(image.shape)
-    cos, sin = np.cos(np.radians(pa)), np.sin(np.radians(pa))
-    xy = []
-    for i in range(1, n + 1):
-        for j in range(1, n + 1):
-            y0, x0 = spacing * np.array([i, j]) + rng.uniform(-0.5, 0.5, 2)
-            box = slice(int(y0) - 25, int(y0) + 26), slice(int(x0) - 25, int(x0) + 26)
-            dy, dx = y[box] - y0, x[box] - x0
-            major, minor = dy * cos - dx * sin, dy * sin + dx * cos
-            image[box] += peak * np.exp(
-                -4 * np.log(2) * ((major / a) ** 2 + (minor / b) ** 2)
-            )
-            xy.append((x0, y0))
-    fits.writeto("simulated.fits", image, header, overwrite=True)
-    return "simulated.fits", WCS(header).all_pix2world(xy, 0)
 
 
 def test_unknown_errors():

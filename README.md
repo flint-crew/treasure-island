@@ -21,6 +21,8 @@ Or you can clone the repository and then use `pip install .` (the version number
 
 To work on the code use [uv](https://docs.astral.sh/uv/): `uv sync` installs it into `.venv` with the versions of the dependencies that are in `uv.lock`, and `uv run pytest` runs the tests. `uv lock --upgrade` updates those versions. `pip` doesn't use `uv.lock`, and installs the newest versions instead.
 
+Three kinds of tests guard the results. Those in `tests/truth` compare what is measured in simulated images with what was put into them, and those in `tests/invariants` check what must hold whatever the method, such as the columns of the catalogues and the options of the programs. Those in `tests/pinned` compare the catalogues and maps of the test images with the ones in `tests/pinned/reference`, so that the results do not move without it being seen. A change that is meant to move the results updates the references with `uv run pytest tests/pinned tests/invariants --update-pinned`, in the same pull request, with a line in the changelog: the diff of the references shows what moved and by how much.
+
 To build a docker image, which uses the versions in `uv.lock`, use `./containers/docker_build.sh`.
 
 `pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.

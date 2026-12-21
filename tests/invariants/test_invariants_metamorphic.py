@@ -1,0 +1,185 @@
+"""
+Changes to an image that must change its catalogue, or its background and noise
+maps, in a known way, whatever method made them.
+
+The measurements agree to 1e-10 of their uncertainty or better as this is
+written, so they are compared to 1e-6 of it.
+"""
+
+import os
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+import simulate
+from AegeanTools import BANE
+
+pytestmark = pytest.mark.invariant
+
+TOLERANCE = 1e-6
+CLIPS = dict(innerclip=10, outerclip=5)
+
+
+@pytest.fixture(autouse=True)
+def remove_images():
+    """The images are megabytes each, and pytest keeps its temporary directories"""
+    yield
+    for name in ("simulated.fits", "changed.fits"):
+        if os.path.exists(name):
+            os.remove(name)
+
+
+@pytest.fixture
+def image():
+    """64 extended sources in the noise that the default mode assumes"""
+    sim = simulate.simulate(noise="model", n=8)
+    data, header = fits.getdata(sim.filename), fits.getheader(sim.filename)
+    return data, header, simulate.find(sim.filename, **CLIPS)
+
+
+def find(data, header, **kwargs):
+    fits.writeto("changed.fits", data, header, overwrite=True)
+    return simulate.find("changed.fits", **CLIPS, **kwargs)
+
+
+def compare(reference, sources, flux=1.0, background=0.0):
+    """
+    The sources must be those of the reference, with their fluxes and the
+    uncertainties of those multiplied by flux
+    """
+    if len(reference) < 60:
+        raise AssertionError(f"only {len(reference)} sources were found")
+    for name in simulate.COLUMNS:
+        known = sum(1 for s in reference if getattr(s, "err_" + name) > 0)
+        if known < 0.95 * len(reference):
+            raise AssertionError(f"only {known} sources have an uncertainty of {name}")
+    if [(s.island, s.source, s.flags) for s in sources] != [
+        (s.island, s.source, s.flags) for s in reference
+    ]:
+        raise AssertionError(
+            f"the sources or their flags are not the same: {len(reference)} and {len(sources)}"
+        )
+    for name in simulate.COLUMNS:
+        scale = flux if "flux" in name else 1.0
+        for ref, new in zip(reference, sources):
+            err = getattr(ref, "err_" + name)
+            new_err = getattr(new, "err_" + name)
+            if not err > 0:
+                if new_err != err:
+                    raise AssertionError(f"err_{name} of {ref!r}: {err} -> {new_err}")
+                continue
+            shift = abs(getattr(new, name) / scale - getattr(ref, name)) / err
+            if not shift < TOLERANCE:
+                raise AssertionError(f"{name} of {ref!r} moved by {shift:.2g} of its uncertainty")
+            change = abs(new_err / abs(scale) - err) / err
+            if not change < TOLERANCE:
+                raise AssertionError(f"err_{name} of {ref!r} changed by a factor of {change:.2g}")
+    for ref, new in zip(reference, sources):
+        if not np.isclose(new.local_rms, abs(flux) * ref.local_rms, rtol=TOLERANCE):
+            raise AssertionError(f"local_rms of {ref!r}: {ref.local_rms} -> {new.local_rms}")
+        if not np.isclose(new.background, background, rtol=TOLERANCE, atol=TOLERANCE):
+            raise AssertionError(f"background of {ref!r} is {new.background}")
+
+
+def test_repeat(image):
+    """The same image gives exactly the same catalogue, apart from the uuids"""
+    data, header, reference = image
+    again = find(data, header)
+    names = [n for n in type(reference[0]).names if n != "uuid"]
+    for ref, new in zip(reference, again):
+        for name in names:
+            if getattr(ref, name) != getattr(new, name):
+                raise AssertionError(
+                    f"{name} of {ref!r}: {getattr(ref, name)} -> {getattr(new, name)}"
+                )
+    if len(reference) != len(again):
+        raise AssertionError("the number of sources changed")
+
+
+@pytest.mark.parametrize("factor", [3.0, 1e-3])
+def test_units(image, factor):
+    """
+    An image in other units of flux has the same sources, with their fluxes in
+    those units
+    """
+    data, header, reference = image
+    compare(reference, find(factor * data, header, rms=factor), flux=factor)
+
+
+def test_negative(image):
+    """A negative source is measured as the positive one is"""
+    data, header, reference = image
+    sources = find(-data, header, nonegative=False, nopositive=True)
+    compare(reference, sources, flux=-1.0)
+
+
+def test_background(image):
+    """A constant that is added to the image and given as the background"""
+    data, header, reference = image
+    compare(reference, find(data + 5.0, header, bkg=5.0), background=5.0)
+
+
+def test_position_in_the_image(image):
+    """
+    Where the sources are in the array does not matter: more blank pixels
+    around the image, with the same coordinates, give the same catalogue
+    """
+    data, header, reference = image
+    rows, cols = 13, 29
+    padded = np.full((data.shape[0] + rows + 5, data.shape[1] + cols + 3), np.nan)
+    padded[rows:rows + data.shape[0], cols:cols + data.shape[1]] = data
+    moved = header.copy()
+    moved["CRPIX1"] += cols
+    moved["CRPIX2"] += rows
+    compare(reference, find(padded, moved))
+
+
+# The maps are 32 bit, and are compared with the noise as the background is near zero
+BANE_TOLERANCE = 1e-5
+REAL = "tests/test_files/1904-66_SIN.fits"
+
+
+@pytest.fixture
+def maps():
+    return (fits.getdata(REAL), fits.getheader(REAL), *BANE.filter_image(REAL, None, cores=1))
+
+
+def bane(data, header, cores=1):
+    fits.writeto("changed.fits", data, header, overwrite=True)
+    return BANE.filter_image("changed.fits", None, cores=cores)
+
+
+def compare_maps(name, found, expected, noise):
+    if not np.array_equal(np.isnan(found), np.isnan(expected)):
+        raise AssertionError(f"the {name} map is blank in other pixels")
+    worst = np.nanmax(np.abs(found - expected) / noise)
+    if not worst < BANE_TOLERANCE:
+        raise AssertionError(f"the {name} map is wrong by {worst:.2g} of the noise")
+
+
+def test_bane_constant(maps):
+    """A constant that is added to the image is added to the background"""
+    data, header, bkg, rms = maps
+    new_bkg, new_rms = bane(data + 0.5, header)
+    compare_maps("background", new_bkg, bkg + 0.5, rms)
+    compare_maps("noise", new_rms, rms, rms)
+
+
+@pytest.mark.parametrize("factor", [3.0, -1.0, 1e-3])
+def test_bane_units(maps, factor):
+    """An image in other units of flux has its maps in those units"""
+    data, header, bkg, rms = maps
+    new_bkg, new_rms = bane(factor * data, header)
+    compare_maps("background", new_bkg, factor * bkg, abs(factor) * rms)
+    compare_maps("noise", new_rms, abs(factor) * rms, abs(factor) * rms)
+
+
+def test_bane_cores(maps):
+    """The maps do not depend on the number of cores"""
+    data, header, bkg, rms = maps
+    new_bkg, new_rms = bane(data, header, cores=4)
+    if not np.array_equal(new_bkg, bkg, equal_nan=True):
+        raise AssertionError("the background map depends on the number of cores")
+    if not np.array_equal(new_rms, rms, equal_nan=True):
+        raise AssertionError("the noise map depends on the number of cores")

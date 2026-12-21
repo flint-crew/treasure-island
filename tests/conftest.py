@@ -5,7 +5,24 @@ from pathlib import Path
 
 import pytest
 
+from AegeanTools.models import SimpleSource
+
 TEST_FILES = Path(__file__).parent / "test_files"
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--update-pinned",
+        action="store_true",
+        help="Write the pinned references in tests/pinned/reference instead of "
+        "comparing with them. Use it when a change is meant to move the results.",
+    )
+
+
+@pytest.fixture
+def update_pinned(request):
+    """Whether the pinned references are being written"""
+    return request.config.getoption("--update-pinned")
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +45,9 @@ def isolated_workdir(tmp_path, monkeypatch):
     shutil.copytree(TEST_FILES, data)  # copies modification times as well
     (tmp_path / "tests" / "temp").mkdir()
     monkeypatch.chdir(tmp_path)
+    # Loading an image in galactic coordinates sets this for every source that
+    # is made afterwards, which renames the columns of the catalogues
+    monkeypatch.setattr(SimpleSource, "galactic", False)
 
     yield
 
