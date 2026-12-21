@@ -12,7 +12,9 @@ import uuid
 
 import numpy as np
 import pytest
+from astropy.io import fits
 from astropy.table import Table
+from astropy.wcs import WCS
 
 import simulate
 from AegeanTools import catalogs, flags
@@ -117,9 +119,13 @@ def test_ranges(name):
     fail_if(
         [s.dec for s in components if not -90 <= s.dec <= 90], "dec is not in [-90, 90]"
     )
-    # the noise is blank when the source is at the edge of the noise map
+    # also for a source at the edge of the image, whose own pixel is blank
     fail_if(
-        [s.local_rms for s in components if s.local_rms <= 0], "local_rms is not > 0"
+        [s.local_rms for s in components if not s.local_rms > 0], "local_rms is not > 0"
+    )
+    fail_if(
+        [s.background for s in components if not np.isfinite(s.background)],
+        "background is blank",
     )
     fail_if(
         [s.flags for s in components if s.flags < 0 or s.flags & ~ALL_FLAGS],
@@ -266,6 +272,46 @@ def test_islands(name):
     fail_if([i.pixels for i in islands if not i.pixels > 0], "pixels is not > 0")
     if name == "pairs" and not any(i.components == 2 for i in islands):
         raise AssertionError("there are no islands of two components")
+
+
+def test_background_and_noise_of_a_component():
+    """
+    background and local_rms are the values of the maps at the pixel that is
+    nearest to the component, within the box of its island. Where that pixel is
+    blank, they are those of the nearest pixel of the box that is not
+    """
+    components, islands = catalogue("real")
+    rms = fits.getdata(FILES + "1904-66_SIN_rms.fits")
+    bkg = fits.getdata(FILES + "1904-66_SIN_bkg.fits")
+    wcs = WCS(fits.getheader(FILES + "1904-66_SIN.fits")).celestial
+    cols, rows = wcs.all_world2pix([[s.ra, s.dec] for s in components], 0).T
+    # the first and the last row, then the first and the last column, of an island
+    boxes = {i.island: i.extent for i in islands}
+
+    checked, on_blank, wrong = 0, 0, []
+    for s, row, col in zip(components, rows, cols):
+        # rounding decides for a component that is on the border of two pixels
+        if min(abs(row % 1 - 0.5), abs(col % 1 - 0.5)) < 0.01:
+            continue
+        first_row, end_row, first_col, end_col = boxes[s.island]
+        i = int(np.clip(np.rint(row), first_row, end_row - 1))
+        j = int(np.clip(np.rint(col), first_col, end_col - 1))
+        pixels = [(i, j)]
+        if not np.isfinite(rms[i, j]):
+            on_blank += 1
+            box = np.s_[first_row:end_row, first_col:end_col]
+            filled = np.argwhere(np.isfinite(rms[box])) + (first_row, first_col)
+            distance = np.hypot(filled[:, 0] - row, filled[:, 1] - col)
+            # more than one pixel can be the nearest
+            pixels = [tuple(p) for p in filled[distance < distance.min() + 1e-3]]
+        checked += 1
+        if not any(s.local_rms == rms[p] and s.background == bkg[p] for p in pixels):
+            wrong.append((s.island, s.source))
+    if checked < 40 or on_blank < 1:
+        raise AssertionError(
+            f"{checked} components were checked, {on_blank} of them on a blank pixel"
+        )
+    fail_if(wrong, "background or local_rms is not that of the nearest pixel")
 
 
 @pytest.mark.parametrize("name", PRIORIZED)

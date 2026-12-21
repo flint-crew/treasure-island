@@ -679,10 +679,19 @@ class SourceFinder:
             # ------ extract source parameters ------
 
             # fluxes
-            # the background is taken from background map
-            # Clamp the pixel location to the edge of the background map
-            y = max(min(int(round(y_pix - ymin)), bkg.shape[1] - 1), 0)
-            x = max(min(int(round(x_pix - xmin)), bkg.shape[0] - 1), 0)
+            # the background and the noise are those of the pixel that is
+            # nearest to the component. bkg and rms are the maps within the
+            # box of the island, so xo and yo index them, and are clamped to
+            # the edge of the box
+            y = max(min(int(round(yo)), bkg.shape[1] - 1), 0)
+            x = max(min(int(round(xo)), bkg.shape[0] - 1), 0)
+            if not (np.isfinite(bkg[x, y]) and np.isfinite(rms[x, y])):
+                # the component is on a blank pixel, at the edge of the image:
+                # use the nearest pixel of the box that is not blank
+                filled = np.argwhere(np.isfinite(bkg) & np.isfinite(rms))
+                if len(filled) > 0:
+                    distance = (filled[:, 0] - xo) ** 2 + (filled[:, 1] - yo) ** 2
+                    x, y = filled[np.argmin(distance)]
             source.background = bkg[x, y]
             source.local_rms = rms[x, y]
             source.peak_flux = amp
