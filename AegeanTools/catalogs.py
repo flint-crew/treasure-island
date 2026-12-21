@@ -454,8 +454,9 @@ def writeFITSTable(filename, table):
 
     Notes
     -----
-    Due to a bug in numpy, `int32` and `float32` are converted to `int64` and
-    `float64` before writing.
+    Floats are written as 64 bit columns, so that the table holds the values
+    that were measured: 32 bits round a position by up to 0.05 arcsec.
+    Integers are written as 32 bit columns.
     """
 
     def FITSTableType(val):
@@ -467,7 +468,7 @@ def writeFITSTable(filename, table):
         elif isinstance(val, (int, np.int64, np.int32)):
             types = "J"
         elif isinstance(val, (float, np.float64, np.float32)):
-            types = "E"
+            types = "D"
         elif isinstance(val, str):
             types = f"{len(val)}A"
         else:
@@ -480,7 +481,7 @@ def writeFITSTable(filename, table):
     for name in table.colnames:
         # Cause error columns to always be floats even when they are set to -1
         if name.startswith("err_"):
-            fmt = "E"
+            fmt = "D"
         elif name == "uuid":
             fmt = f"{max(len(val) for val in table[name])}A"
         else:

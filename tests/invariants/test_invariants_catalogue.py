@@ -309,22 +309,11 @@ def position_error(extension):
     )
 
 
-@pytest.mark.parametrize("extension", ["csv", "tab", "vot"])
+@pytest.mark.parametrize("extension", ["csv", "tab", "vot", "fits"])
 def test_positions_of_the_tables(extension):
     """The positions in the tables are those that were measured"""
     if position_error(extension) > 1e-6:
         raise AssertionError(f"ra changes by {position_error(extension):.2g} arcsec")
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="FITS tables are written with 32 bit floats, which rounds ra and dec by "
-    "up to 0.05 arcsec in this image. The other formats keep the full precision",
-)
-def test_positions_of_the_fits_table():
-    if position_error("fits") > 1e-6:
-        raise AssertionError(f"ra changes by {position_error('fits'):.2g} arcsec")
 
 
 def test_names_of_the_columns():
