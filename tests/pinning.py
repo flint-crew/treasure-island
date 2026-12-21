@@ -28,6 +28,8 @@ Linux (x86_64) with numpy 2.2 to 2.5:
   When another one turns up, list it too: do not loosen the tolerances for it.
 """
 
+from __future__ import annotations
+
 import collections
 import difflib
 from pathlib import Path
@@ -114,8 +116,12 @@ def _compare_tables(new, ref, key, atol=0.0, unstable=()):
     ref_keys = list(zip(*[ref[k].tolist() for k in key]))
     if new_keys != ref_keys:
         # a key can be there more than once, so count them
-        gained = list((collections.Counter(new_keys) - collections.Counter(ref_keys)).elements())
-        lost = list((collections.Counter(ref_keys) - collections.Counter(new_keys)).elements())
+        gained = list(
+            (collections.Counter(new_keys) - collections.Counter(ref_keys)).elements()
+        )
+        lost = list(
+            (collections.Counter(ref_keys) - collections.Counter(new_keys)).elements()
+        )
         if not gained and not lost:
             return ["the order of the rows changed"]
         return [
@@ -135,7 +141,9 @@ def _compare_tables(new, ref, key, atol=0.0, unstable=()):
         if absent:
             return [f"the islands {absent} are listed as unstable, but are not there"]
     value_tolerance = np.where(blended, BLENDED_VALUE_TOLERANCE, VALUE_TOLERANCE)
-    relative_tolerance = np.where(blended, BLENDED_RELATIVE_TOLERANCE, RELATIVE_TOLERANCE)
+    relative_tolerance = np.where(
+        blended, BLENDED_RELATIVE_TOLERANCE, RELATIVE_TOLERANCE
+    )
 
     problems = []
     for column in ref.colnames:
@@ -266,7 +274,10 @@ def check_array(array, name, update, atol=0.0):
             f"{int(np.sum(moved))} of {ref.size} values changed, by up to "
             f"{delta[worst]:.3g} (at {worst}: {ref[worst]} -> {array[worst]})"
         )
-    for what, where in (("are blank in one and not in the other", blank), ("are infinite", other)):
+    for what, where in (
+        ("are blank in one and not in the other", blank),
+        ("are infinite", other),
+    ):
         if np.any(where):
             first = tuple(int(i) for i in np.argwhere(where)[0])
             problems.append(
@@ -292,6 +303,11 @@ def check_lines(lines, name, update):
     reference = path.read_text()
     if text != reference:
         diff = difflib.unified_diff(
-            reference.splitlines(), text.splitlines(), "reference", "now", lineterm="", n=0
+            reference.splitlines(),
+            text.splitlines(),
+            "reference",
+            "now",
+            lineterm="",
+            n=0,
         )
         _fail(path.name, list(diff))

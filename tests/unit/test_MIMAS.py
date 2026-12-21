@@ -2,12 +2,17 @@
 """
 Test MIMAS.py
 """
-from AegeanTools import MIMAS, __version__
-from AegeanTools.regions import Region
+
+from __future__ import annotations
+
+import os
+
+import numpy as np
 from astropy.io import fits
 from astropy.table import Table
-import numpy as np
-import os
+
+from AegeanTools import MIMAS, __version__
+from AegeanTools.regions import Region
 
 __author__ = "Paul Hancock"
 
@@ -16,7 +21,7 @@ def test_Dummy():
     """Test dummy class"""
     try:
         MIMAS.Dummy()
-    except:
+    except Exception:
         raise AssertionError("Dummy.__init__ is broken")
     return
 
@@ -26,7 +31,7 @@ def test_galactic2fk5():
     try:
         l, b = np.radians(13), np.radians(-41)
         MIMAS.galactic2fk5(l, b)
-    except:
+    except Exception:
         raise AssertionError("galactic2fk5 is broken")
     return
 
@@ -209,7 +214,7 @@ def test_combine_regions():
     r1.save(file1)
     r1.save(file2)
 
-    class Ob(object):
+    class Ob:
         pass
 
     c = Ob()

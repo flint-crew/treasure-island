@@ -1,5 +1,7 @@
 #! /usr/bin/env python
 
+from __future__ import annotations
+
 import configargparse
 
 from AegeanTools import __version__
@@ -71,7 +73,7 @@ def main():
         dest="frac",
         default=0,
         type=float,
-        help="If masking, pixels above frac*peak_flux are" " masked for each source",
+        help="If masking, pixels above frac*peak_flux are masked for each source",
     )
 
     group3 = parser.add_argument_group("Catalogue options")
@@ -102,7 +104,7 @@ def main():
 
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is AeRes {0}".format(__version__))
+    logger.info(f"This is AeRes {__version__}")
 
     if options.catalog is None:
         logger.error("input catalog is required")
@@ -121,12 +123,10 @@ def main():
         options.frac = None
 
     logger.info(
-        "Using {0} and {1} to make {2}".format(
-            options.fitsfile, options.catalog, options.rfile
-        )
+        f"Using {options.fitsfile} and {options.catalog} to make {options.rfile}"
     )
     if options.mfile is not None:
-        logger.info(" and writing model to {0}".format(options.mfile))
+        logger.info(f" and writing model to {options.mfile}")
 
     colmap = {
         "ra_col": options.ra_col,

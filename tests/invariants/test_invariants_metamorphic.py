@@ -6,6 +6,8 @@ The measurements agree to 1e-10 of their uncertainty or better as this is
 written, so they are compared to 1e-6 of it.
 """
 
+from __future__ import annotations
+
 import os
 
 import numpy as np
@@ -71,13 +73,19 @@ def compare(reference, sources, flux=1.0, background=0.0):
                 continue
             shift = abs(getattr(new, name) / scale - getattr(ref, name)) / err
             if not shift < TOLERANCE:
-                raise AssertionError(f"{name} of {ref!r} moved by {shift:.2g} of its uncertainty")
+                raise AssertionError(
+                    f"{name} of {ref!r} moved by {shift:.2g} of its uncertainty"
+                )
             change = abs(new_err / abs(scale) - err) / err
             if not change < TOLERANCE:
-                raise AssertionError(f"err_{name} of {ref!r} changed by a factor of {change:.2g}")
+                raise AssertionError(
+                    f"err_{name} of {ref!r} changed by a factor of {change:.2g}"
+                )
     for ref, new in zip(reference, sources):
         if not np.isclose(new.local_rms, abs(flux) * ref.local_rms, rtol=TOLERANCE):
-            raise AssertionError(f"local_rms of {ref!r}: {ref.local_rms} -> {new.local_rms}")
+            raise AssertionError(
+                f"local_rms of {ref!r}: {ref.local_rms} -> {new.local_rms}"
+            )
         if not np.isclose(new.background, background, rtol=TOLERANCE, atol=TOLERANCE):
             raise AssertionError(f"background of {ref!r} is {new.background}")
 
@@ -128,7 +136,7 @@ def test_position_in_the_image(image):
     data, header, reference = image
     rows, cols = 13, 29
     padded = np.full((data.shape[0] + rows + 5, data.shape[1] + cols + 3), np.nan)
-    padded[rows:rows + data.shape[0], cols:cols + data.shape[1]] = data
+    padded[rows : rows + data.shape[0], cols : cols + data.shape[1]] = data
     moved = header.copy()
     moved["CRPIX1"] += cols
     moved["CRPIX2"] += rows
@@ -142,7 +150,11 @@ REAL = "tests/test_files/1904-66_SIN.fits"
 
 @pytest.fixture
 def maps():
-    return (fits.getdata(REAL), fits.getheader(REAL), *BANE.filter_image(REAL, None, cores=1))
+    return (
+        fits.getdata(REAL),
+        fits.getheader(REAL),
+        *BANE.filter_image(REAL, None, cores=1),
+    )
 
 
 def bane(data, header, cores=1):

@@ -18,6 +18,8 @@ fit of such a blend depends on the machine: they moved by up to 1e-6 between
 builds of the linear algebra library. A count that changes at all is seen.
 """
 
+from __future__ import annotations
+
 import pytest
 from astropy.table import Table
 
@@ -30,6 +32,11 @@ pytestmark = pytest.mark.pinned
 def test_truth_metrics(update_pinned):
     metrics = simulate.all_metrics()
     table = Table(
-        {"metric": list(metrics), "value": [round(float(v), 4) for v in metrics.values()]}
+        {
+            "metric": list(metrics),
+            "value": [round(float(v), 4) for v in metrics.values()],
+        }
     )
-    pinning.check_table(table, "truth_metrics", update_pinned, key=("metric",), atol=1e-3)
+    pinning.check_table(
+        table, "truth_metrics", update_pinned, key=("metric",), atol=1e-3
+    )

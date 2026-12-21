@@ -1,9 +1,12 @@
 #! /usr/bin/env python
 
 # standard imports
-import configargparse
+from __future__ import annotations
+
 import multiprocessing
 import os
+
+import configargparse
 
 from AegeanTools import BANE, __citation__, __version__
 from AegeanTools.logging import logger, logging
@@ -22,7 +25,7 @@ def main():
         "--out",
         dest="out_base",
         type=str,
-        help="Basename for output images default: " "FileName_{bkg,rms}.fits",
+        help="Basename for output images default: FileName_{bkg,rms}.fits",
     )
     group1.add_argument(
         "--grid",
@@ -43,7 +46,7 @@ def main():
         "--cores",
         dest="cores",
         type=int,
-        help="Number of cores to use. " "Default = all available.",
+        help="Number of cores to use. Default = all available.",
     )
     group1.add_argument(
         "--slice",
@@ -66,7 +69,7 @@ def main():
         dest="clobber",
         action="store_false",
         default=True,
-        help="Don't run if output files already exist. " "Default is to run+overwrite.",
+        help="Don't run if output files already exist. Default is to run+overwrite.",
     )
     group1.add_argument(
         "--debug", dest="debug", action="store_true", help="debug mode, default=False"
@@ -107,10 +110,10 @@ def main():
     # Get the BANE logger.
     logging_level = logging.DEBUG if options.debug else logging.INFO
     logger.setLevel(logging_level)
-    logger.info("This is BANE {0}".format(__version__))
+    logger.info(f"This is BANE {__version__}")
 
     if not os.path.exists(options.image):
-        logger.error("File not found: {0} ".format(options.image))
+        logger.error(f"File not found: {options.image} ")
         return 1
 
     if options.out_base is None:
@@ -120,9 +123,7 @@ def main():
         bkgout = options.out_base + "_bkg.fits"
         rmsout = options.out_base + "_rms.fits"
         if os.path.exists(bkgout) and os.path.exists(rmsout):
-            logger.error(
-                "{0} and {1} exist and you said noclobber" "".format(bkgout, rmsout)
-            )
+            logger.error(f"{bkgout} and {rmsout} exist and you said noclobber")
             logger.error("Not running")
             return 1
 

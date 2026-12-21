@@ -1,8 +1,11 @@
 #! /usr/bin/env python
 
-from AegeanTools.CLI import aegean
+from __future__ import annotations
+
 import os
 import sys
+
+from AegeanTools.CLI import aegean
 
 image_SIN = "tests/test_files/1904-66_SIN.fits"
 image_AIT = "tests/test_files/1904-66_AIT.fits"

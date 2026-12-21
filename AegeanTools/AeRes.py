@@ -6,6 +6,7 @@ Aegean Residual (AeRes) has the following capability:
 - write model and residual files
 """
 
+from __future__ import annotations
 
 import numpy as np
 from astropy.io import fits
@@ -18,10 +19,15 @@ __author__ = "Paul Hancock"
 FWHM2CC = 1 / (2 * np.sqrt(2 * np.log(2)))
 
 
-def load_sources(filename,
-                 ra_col='ra', dec_col='dec',
-                 peak_col='peak_flux',
-                 a_col='a', b_col='b', pa_col='pa'):
+def load_sources(
+    filename,
+    ra_col="ra",
+    dec_col="dec",
+    peak_col="peak_flux",
+    a_col="a",
+    b_col="b",
+    pa_col="pa",
+):
     """
     Open a file, read contents, return a list of all the sources in that file.
 
@@ -45,18 +51,20 @@ def load_sources(filename,
     good = True
     for c in required_cols:
         if c not in table.colnames:
-            logger.error("Column {0} not found".format(c))
+            logger.error(f"Column {c} not found")
             good = False
     if not good:
         logger.error("Some required columns missing or mis-labeled")
         return None
     # rename the table columns
-    for old, new in zip([ra_col, dec_col, peak_col, a_col, b_col, pa_col],
-                        ['ra', 'dec', 'peak_flux', 'a', 'b', 'pa']):
+    for old, new in zip(
+        [ra_col, dec_col, peak_col, a_col, b_col, pa_col],
+        ["ra", "dec", "peak_flux", "a", "b", "pa"],
+    ):
         table.rename_column(old, new)
 
     catalog = catalogs.table_to_source_list(table)
-    logger.info("read {0} sources from {1}".format(len(catalog), filename))
+    logger.info(f"read {len(catalog)} sources from {filename}")
     return catalog
 
 
@@ -97,25 +105,25 @@ def make_model(sources, shape, wcshelper, mask=False, frac=None, sigma=4):
 
     i_count = 0
     for src in sources:
-        xo, yo, sx, sy, theta = wcshelper.sky2pix_ellipse([src.ra, src.dec],
-                                                          src.a/3600,
-                                                          src.b/3600, src.pa)
+        xo, yo, sx, sy, theta = wcshelper.sky2pix_ellipse(
+            [src.ra, src.dec], src.a / 3600, src.b / 3600, src.pa
+        )
         phi = np.radians(theta)
 
         # skip sources that have a center that is outside of the image
         if not 0 < xo < shape[0]:
-            logger.debug("source {0} is not within image".format(src.island))
+            logger.debug(f"source {src.island} is not within image")
             continue
         if not 0 < yo < shape[1]:
-            logger.debug("source {0} is not within image".format(src.island))
+            logger.debug(f"source {src.island} is not within image")
             continue
 
         # pixels over which this model is calculated
-        xoff = factor*(abs(sx*np.cos(phi)) + abs(sy*np.sin(phi)))
+        xoff = factor * (abs(sx * np.cos(phi)) + abs(sy * np.sin(phi)))
         xmin = xo - xoff
         xmax = xo + xoff
 
-        yoff = factor*(abs(sx*np.sin(phi)) + abs(sy*np.cos(phi)))
+        yoff = factor * (abs(sx * np.sin(phi)) + abs(sy * np.cos(phi)))
         ymin = yo - yoff
         ymax = yo + yoff
 
@@ -130,31 +138,30 @@ def make_model(sources, shape, wcshelper, mask=False, frac=None, sigma=4):
             continue
 
         if logger.isEnabledFor(logging.DEBUG):  # pragma: no cover
-            logger.debug("Source ({0},{1})".format(src.island, src.source))
-            logger.debug(" xo, yo: {0} {1}".format(xo, yo))
-            logger.debug(" sx, sy: {0} {1}".format(sx, sy))
-            logger.debug(" theta, phi: {0} {1}".format(theta, phi))
-            logger.debug(" xoff, yoff: {0} {1}".format(xoff, yoff))
-            logger.debug(" xmin, xmax, ymin, ymax: {0}:{1} {2}:{3}".format(
-                            xmin, xmax, ymin, ymax))
-            logger.debug(" flux, sx, sy: {0} {1} {2}".format(
-                          src.peak_flux, sx, sy))
+            logger.debug(f"Source ({src.island},{src.source})")
+            logger.debug(f" xo, yo: {xo} {yo}")
+            logger.debug(f" sx, sy: {sx} {sy}")
+            logger.debug(f" theta, phi: {theta} {phi}")
+            logger.debug(f" xoff, yoff: {xoff} {yoff}")
+            logger.debug(f" xmin, xmax, ymin, ymax: {xmin}:{xmax} {ymin}:{ymax}")
+            logger.debug(f" flux, sx, sy: {src.peak_flux} {sx} {sy}")
 
         # positions for which we want to make the model
-        x, y = np.mgrid[int(xmin):int(xmax), int(ymin):int(ymax)]
+        x, y = np.mgrid[int(xmin) : int(xmax), int(ymin) : int(ymax)]
         x = x.ravel()
         y = y.ravel()
 
         # TODO: understand why xo/yo -1 is needed
-        model = fitting.elliptical_gaussian(x, y, src.peak_flux, xo-1, yo-1,
-                                            sx*FWHM2CC, sy*FWHM2CC, theta)
+        model = fitting.elliptical_gaussian(
+            x, y, src.peak_flux, xo - 1, yo - 1, sx * FWHM2CC, sy * FWHM2CC, theta
+        )
 
         # Mask the output image if requested
         if mask:
             if frac is not None:
-                indices = np.where(model >= (frac*src.peak_flux))
+                indices = np.where(model >= (frac * src.peak_flux))
             else:
-                indices = np.where(model >= (sigma*src.local_rms))
+                indices = np.where(model >= (sigma * src.local_rms))
             # somehow m[x,y][indices] = np.nan doesn't assign any values
             # so we have to do the more complicated
             # m[x[indices],y[indices]] = np.nan
@@ -162,13 +169,21 @@ def make_model(sources, shape, wcshelper, mask=False, frac=None, sigma=4):
         else:
             m[x, y] += model
         i_count += 1
-    logger.info("modeled {0} sources".format(i_count))
+    logger.info(f"modeled {i_count} sources")
     return m
 
 
-def make_residual(fitsfile, catalog, rfile, mfile=None,
-                  add=False, mask=False, frac=None, sigma=4,
-                  colmap=None):
+def make_residual(
+    fitsfile,
+    catalog,
+    rfile,
+    mfile=None,
+    add=False,
+    mask=False,
+    frac=None,
+    sigma=4,
+    colmap=None,
+):
     """
     Take an input image and catalogue, make a model of the catalogue, and then
     add/subtract or mask the input image. Saving the residual and (optionally)
@@ -237,9 +252,9 @@ def make_residual(fitsfile, catalog, rfile, mfile=None,
 
     hdulist[0].data = residual
     hdulist.writeto(rfile, overwrite=True)
-    logger.info("wrote residual to {0}".format(rfile))
+    logger.info(f"wrote residual to {rfile}")
     if mfile is not None:
         hdulist[0].data = model
         hdulist.writeto(mfile, overwrite=True)
-        logger.info("wrote model to {0}".format(mfile))
+        logger.info(f"wrote model to {mfile}")
     return

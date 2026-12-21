@@ -4,6 +4,8 @@ The catalogues that aegean makes from the test images, compared with those in
 to update them.
 """
 
+from __future__ import annotations
+
 import os
 import sys
 
@@ -19,7 +21,10 @@ FILES = "tests/test_files/"
 REAL = FILES + "1904-66_SIN.fits"
 SYNTHETIC = FILES + "synthetic_test.fits"
 MAPS = [
-    "--background", FILES + "1904-66_SIN_bkg.fits", "--noise", FILES + "1904-66_SIN_rms.fits"
+    "--background",
+    FILES + "1904-66_SIN_bkg.fits",
+    "--noise",
+    FILES + "1904-66_SIN_rms.fits",
 ]
 PRIORIZED = [REAL, "--autoload", "--input", FILES + "1904_comp.fits", "--priorized"]
 

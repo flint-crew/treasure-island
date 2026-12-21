@@ -9,10 +9,13 @@ BANE and MIMAS. The wcs_helpers and angle_tools modules contain many useful
 classes and methods that would be useful more generally.
 
 """
+
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
 # Written by hatch-vcs from the git tags when the package is installed
-from ._version import __version__
+from ._version import __version__ as __version__
 
 __citation__ = r"""
 % If your work makes use of AegeanTools please cite the following papers as

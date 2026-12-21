@@ -1,8 +1,11 @@
 #! /usr/bin/env python
 
-from AegeanTools.CLI import MIMAS
+from __future__ import annotations
+
 import os
 import sys
+
+from AegeanTools.CLI import MIMAS
 
 image_SIN = "tests/test_files/1904-66_SIN.fits"
 catfile = "tests/test_files/1904_comp.fits"

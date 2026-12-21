@@ -62,7 +62,7 @@ faster = ["AegeanTools[fast]","mpi4py>=4.1"]
 
 # What is needed to work on the package. "uv sync" always installs dev
 [dependency-groups]
-dev = ["pytest", "flake8"]
+dev = ["pytest", "mypy"]
 docs = ["sphinx", "numpydoc", "sphinx-rtd-theme", "myst-parser"]
 
 [tool.pytest.ini_options]
@@ -75,6 +75,47 @@ markers = [
     "invariant: properties of the results that hold whatever the method",
     "pinned: the results are the ones in tests/pinned/reference",
 ]
+
+[tool.ruff]
+# tests/simulate.py and tests/pinning.py are imported by name
+src = [".", "tests"]
+
+[tool.ruff.lint]
+# The rules that flint uses, without those for pandas
+select = ["E4", "E7", "E9", "F"]
+extend-select = [
+    "I",    # isort
+    "UP",   # pyupgrade
+    "NPY",  # NumPy specific rules
+]
+ignore = [
+    # l and b are galactic longitude and latitude, and public functions have
+    # arguments with these names
+    "E741",
+]
+isort.required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+# Another random generator would change the data of these tests
+"tests/unit/test_fitting.py" = ["NPY002"]
+"tests/unit/make_test_data.py" = ["NPY002"]
+
+[tool.mypy]
+files = ["AegeanTools", "tests"]
+# tests/simulate.py and tests/pinning.py are imported by name
+mypy_path = "tests"
+ignore_missing_imports = true
+warn_unused_configs = true
+warn_unused_ignores = true
+# The bodies of functions without annotations are not checked: with
+# check_untyped_defs there are 96 errors, 78 of them in source_finder.py.
+# Turn it on, and require annotations, one module at a time, as below.
+
+[[tool.mypy.overrides]]
+module = "AegeanTools.BANE_fft"
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 
 [tool.uv]
 # The version comes from git, so a new commit or tag needs a new build

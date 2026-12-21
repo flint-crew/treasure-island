@@ -7,6 +7,8 @@ The limits were checked with eight realisations of the noise, not only the one
 that is used. What was seen in those is given with each.
 """
 
+from __future__ import annotations
+
 import pytest
 
 import simulate
@@ -45,10 +47,14 @@ def test_uncertainties_of_faint_sources(snr):
     wrong = []
     for name in ["ra", "dec", "peak_flux"]:
         if metrics["measured_" + name] < 0.95 * metrics["found"]:
-            wrong.append(f"only {metrics['measured_' + name]} have an uncertainty of {name}")
+            wrong.append(
+                f"only {metrics['measured_' + name]} have an uncertainty of {name}"
+            )
         ratio = metrics["ratio_" + name]
         if not 0.8 < ratio < 1.25:
-            wrong.append(f"the uncertainty of {name} is wrong by a factor of {ratio:.2f}")
+            wrong.append(
+                f"the uncertainty of {name} is wrong by a factor of {ratio:.2f}"
+            )
     # Seen from a peak of 10: -0.16 to 0.29, and up to 0.31 at a peak of 8
     if snr >= 10 and not abs(metrics["bias_peak_flux"]) < 0.5:
         wrong.append(f"peak_flux is biased by {metrics['bias_peak_flux']:+.2f}")

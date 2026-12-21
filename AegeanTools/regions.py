@@ -3,10 +3,12 @@
 Describe sky areas as a collection of HEALPix pixels
 """
 
+from __future__ import annotations
+
+import _pickle as cPickle
 import datetime
 import os
 
-import _pickle as cPickle
 import astropy.units as u
 import healpy as hp
 import numpy as np
@@ -16,7 +18,7 @@ from astropy.io import fits
 __author__ = "Paul Hancock"
 
 
-class Region(object):
+class Region:
     """
     A Region object represents a footprint on the sky. This is done in a way
     similar to a MOC. The region is stored as a list of healpix pixels,
@@ -370,9 +372,7 @@ class Region(object):
                     line = "fk5; polygon("
                     # the following int() gets around some problems with
                     # np.int64 that exist prior to numpy v 1.8.1
-                    vectors = list(
-                        zip(*hp.boundaries(2**d, int(p), step=1, nest=True))
-                    )
+                    vectors = list(zip(*hp.boundaries(2**d, int(p), step=1, nest=True)))
                     positions = []
                     for sky in self.vec2sky(np.array(vectors), degrees=True):
                         ra, dec = sky

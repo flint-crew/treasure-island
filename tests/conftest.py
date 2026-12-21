@@ -1,5 +1,7 @@
 """Shared pytest configuration for the AegeanTools test suite."""
 
+from __future__ import annotations
+
 import shutil
 from pathlib import Path
 

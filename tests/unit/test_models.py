@@ -3,10 +3,13 @@
 Test models.py
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
-from AegeanTools import models
 import numpy as np
+
+from AegeanTools import models
 
 
 def test_simple_source():
@@ -20,7 +23,7 @@ def test_simple_source():
     if not (isinstance(ss.ra, np.float64)):
         raise AssertionError()
     # convert to string without failing
-    a = "{0}".format(ss)
+    a = f"{ss}"
     if not (
         a == " 12.0000000   0.0000000  0.000000  0.000000  0.00  0.00    0.0 0000000"
     ):

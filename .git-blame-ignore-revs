@@ -1,0 +1,14 @@
+# Commits that only reformat the code, for "git blame" to skip:
+#
+#     git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# GitHub reads this file by itself.
+
+# Reformat with ruff format
+4a3c84cb5cba8fe970763fa6f94d24dbb451ed47
+# Sort the imports and add the annotations import
+d690205b07d461aeeec61612403162c3df6e672c
+# Apply the automatic fixes of ruff
+85c573f38781f354ec0749a060d3fd8bee2d2f2f
+# Remove trailing whitespace and end files with a newline
+c62c5f550db54f96310a45cc530a48de62476257

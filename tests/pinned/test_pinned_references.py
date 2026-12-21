@@ -3,12 +3,14 @@ The references in ``tests/pinned/reference`` are the ones that the tests use: a
 reference that no test reads any more would never be compared with anything.
 """
 
+from __future__ import annotations
+
 import os
 
 import pytest
+import test_pinned_aegean
 
 import pinning
-import test_pinned_aegean
 
 pytestmark = pytest.mark.pinned
 
