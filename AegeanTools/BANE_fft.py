@@ -141,17 +141,18 @@ def bane_fft(
     """Background and RMS of `image`, which must be zero wherever `valid` is"""
     # An FFT's rounding error spreads from the loudest region across the whole
     # image, which in float32 can exceed the variance of the quiet parts
-    image, kernel = image.astype(np.float64), kernel.astype(np.float64)
+    image64, kernel64 = image.astype(np.float64), kernel.astype(np.float64)
 
-    weight = fft_average(valid.astype(np.float64), kernel)
+    weight = fft_average(valid.astype(np.float64), kernel64)
     # Half the least a single valid node can add, as anything below is rounding error
-    weight_floor = 0.5 * np.where(kernel > 0, kernel, np.inf).min() / kernel.sum()
+    least = np.where(kernel64 > 0, kernel64, np.inf).min()
+    weight_floor = 0.5 * least / kernel64.sum()
     weight = np.where(weight > weight_floor, weight, np.nan)
 
-    mean = fft_average(image, kernel) / weight
+    mean = fft_average(image64, kernel64) / weight
     # Selected rather than multiplied by `valid`, as NaN * 0 is NaN
-    resid = np.where(valid > 0, (image - mean) ** 2, 0.0)
-    rms = np.sqrt(fft_average(resid, kernel) / weight)
+    resid = np.where(valid > 0, (image64 - mean) ** 2, 0.0)
+    rms = np.sqrt(fft_average(resid, kernel64) / weight)
 
     return mean.astype(np.float32), rms.astype(np.float32)
 
@@ -715,7 +716,7 @@ def main(
             msg = "Stokes cube not implemented"
             raise NotImplementedError(msg)
 
-        slices = [slice(None)] * len(data.shape)
+        slices: list[slice | int] = [slice(None)] * len(data.shape)
         slices[stokes_axis] = 0
         data = data[tuple(slices)]
         is_cube = True
@@ -745,7 +746,7 @@ def main(
     return bkg, rms
 
 
-def cli():
+def cli() -> int:
     """Command line entry point"""
     import argparse
 

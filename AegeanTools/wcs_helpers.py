@@ -133,7 +133,7 @@ class WCSHelper:
             header = fits.getheader(self.psf_file)
             try:
                 wcs = WCS(header, naxis=2)
-            except:
+            except Exception:
                 wcs = WCS(str(header), naxis=2)
             self._psf_wcs = wcs
         return self._psf_wcs
@@ -162,7 +162,7 @@ class WCSHelper:
         """
         try:
             wcs = WCS(header, naxis=2)
-        except:  # TODO: figure out what error is being thrown
+        except Exception:  # TODO: figure out what error is being thrown
             wcs = WCS(str(header), naxis=2)
 
         if beam is None:

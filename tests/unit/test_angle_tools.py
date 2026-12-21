@@ -108,7 +108,7 @@ def test_translate():
         assert_almost_equal(
             ans,
             (ra2, dec2),
-            err_msg="{0:5.2f},{1:5.2f} -> {2:g},{3:g} -> {4:5.2f},{5:5.2f} != {6:g},{7:g}".format(
+            err_msg="{:5.2f},{:5.2f} -> {:g},{:g} -> {:5.2f},{:5.2f} != {:g},{:g}".format(
                 ra1, dec1, r, theta, ra2, dec2, *ans
             ),
         )
@@ -139,7 +139,7 @@ def test_translate_rhumb():
         assert_almost_equal(
             ans,
             (ra2, dec2),
-            err_msg="{0:5.2f},{1:5.2f} -> {2:g},{3:g} -> {4:5.2f},{5:5.2f} != {6:g},{7:g}".format(
+            err_msg="{:5.2f},{:5.2f} -> {:g},{:g} -> {:5.2f},{:5.2f} != {:g},{:g}".format(
                 ra1, dec1, r, theta, ra2, dec2, *ans
             ),
         )

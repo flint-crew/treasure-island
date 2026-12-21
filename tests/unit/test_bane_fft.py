@@ -414,8 +414,8 @@ def test_fft_average_puts_the_smoothed_pixel_over_the_pixel_it_smooths() -> None
     image = np.zeros((64, 64))
     image[32, 20] = 1.0
 
-    for kernel in (gaussian_kernel(6), gaussian_kernel(9), tophat_kernel(8)):
-        kernel = (kernel / kernel.max()).astype(np.float64)
+    for unscaled in (gaussian_kernel(6), gaussian_kernel(9), tophat_kernel(8)):
+        kernel = (unscaled / unscaled.max()).astype(np.float64)
         smoothed = fft_average(np.ascontiguousarray(image), kernel)
 
         # Not argmax, which a tophat's flat disc puts on its first row

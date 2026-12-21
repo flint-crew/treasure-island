@@ -15,7 +15,7 @@ from __future__ import annotations
 __author__ = "Paul Hancock"
 
 # Written by hatch-vcs from the git tags when the package is installed
-from ._version import __version__
+from ._version import __version__ as __version__
 
 __citation__ = r"""
 % If your work makes use of AegeanTools please cite the following papers as

@@ -17,6 +17,7 @@
 #
 from __future__ import annotations
 
+import importlib.metadata
 import os
 import sys
 
@@ -65,8 +66,6 @@ author = "PaulHancock"
 # built documents.
 #
 # Both are taken from the installed package, whose version comes from git tags.
-import importlib.metadata
-
 # The full version, including alpha/beta/rc tags.
 release = importlib.metadata.version("AegeanTools")
 # The short X.Y version.

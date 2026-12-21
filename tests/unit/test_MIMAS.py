@@ -21,7 +21,7 @@ def test_Dummy():
     """Test dummy class"""
     try:
         MIMAS.Dummy()
-    except:
+    except Exception:
         raise AssertionError("Dummy.__init__ is broken")
     return
 
@@ -31,7 +31,7 @@ def test_galactic2fk5():
     try:
         l, b = np.radians(13), np.radians(-41)
         MIMAS.galactic2fk5(l, b)
-    except:
+    except Exception:
         raise AssertionError("galactic2fk5 is broken")
     return
 

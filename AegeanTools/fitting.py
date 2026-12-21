@@ -22,7 +22,7 @@ try:
     from numba import njit
 except ImportError:
 
-    def njit(f):
+    def njit(f):  # type: ignore[no-redef]
         return f
 
 

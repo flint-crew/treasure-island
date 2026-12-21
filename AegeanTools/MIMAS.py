@@ -174,7 +174,7 @@ def mask_file(regionfile, infile, outfile, negate=False):
     region = Region.load(regionfile)
     try:
         wcs = pywcs.WCS(im[0].header, naxis=2)
-    except:  # TODO: figure out what error is being thrown
+    except Exception:  # TODO: figure out what error is being thrown
         wcs = pywcs.WCS(str(im[0].header), naxis=2)
 
     if len(im[0].data.shape) > 2:
@@ -362,7 +362,7 @@ def box2poly(line):
     poly : [ra, dec, ...]
         The corners of the box in clockwise order from top left.
     """
-    words = re.split("[(\s,)]", line)
+    words = re.split(r"[(\s,)]", line)
     ra = words[1]
     dec = words[2]
     width = words[3]
@@ -396,7 +396,7 @@ def circle2circle(line):
     circle : [ra, dec, radius]
         The center and radius of the circle.
     """
-    words = re.split("[(,\s)]", line)
+    words = re.split(r"[(,\s)]", line)
     ra = words[1]
     dec = words[2]
     radius = words[3][:-1]  # strip the "
@@ -426,7 +426,7 @@ def poly2poly(line):
     poly : [ra, dec, ...]
         The coordinates of the polygon.
     """
-    words = re.split("[(\s,)]", line)
+    words = re.split(r"[(\s,)]", line)
     ras = np.array(words[1::2])
     decs = np.array(words[2::2])
     coords = []

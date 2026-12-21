@@ -684,7 +684,7 @@ def writeCRTF(filename, catalog, fmt):
             pas = [a.pa for a in components]
 
         names = [a.__repr__() for a in components]
-        new_file = re.sub(".crtf$", "_{0}.crtf".format("comp"), filename)
+        new_file = re.sub(".crtf$", "_comp.crtf", filename)
 
         with open(new_file, "w") as out:
             out.write("#CRTFv0 CASA Region Text Format version 0\n")
@@ -784,7 +784,7 @@ def writeDB(filename, catalog, meta=None):
         col_types = sqlTypes(t[0], col_names)
         stmnt = ",".join([f"{a} {b}" for a, b in zip(col_names, col_types)])
         db.execute(f"CREATE TABLE {tn} ({stmnt})")
-        stmnt = "INSERT INTO {0} ({1}) VALUES ({2})".format(
+        stmnt = "INSERT INTO {} ({}) VALUES ({})".format(
             tn, ",".join(col_names), ",".join(["?" for i in col_names])
         )
         # expend the iterators that are created by python 3+
