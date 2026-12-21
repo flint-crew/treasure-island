@@ -49,6 +49,17 @@ CASES = {
 }
 
 
+# Islands whose fit ends somewhere else on another machine, which are only checked
+# to be there. See tests/pinning.py
+UNSTABLE = {
+    # Island 1 has three components. On Linux with numpy 2.4 or later its fit
+    # ends elsewhere and is flagged FITERR; on macOS, and on Linux with numpy
+    # 2.2, it is not. In the same runs the uncertainty of the size of a
+    # component of island 56 is 2.6 times larger.
+    "blind_galactic": (1, 56),
+}
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_catalogue(name, update_pinned, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["aegean", *CASES[name], "--table", "out.csv"])
@@ -56,7 +67,8 @@ def test_catalogue(name, update_pinned, monkeypatch):
         raise AssertionError("aegean failed")
 
     components = Table.read("out_comp.csv", format="ascii.csv")
-    pinning.check_table(components, f"{name}_comp", update_pinned)
+    unstable = UNSTABLE.get(name, ())
+    pinning.check_table(components, f"{name}_comp", update_pinned, unstable=unstable)
 
     wants_islands = "--island" in CASES[name]
     if os.path.exists("out_isle.csv") != wants_islands:

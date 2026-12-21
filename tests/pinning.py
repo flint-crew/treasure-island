@@ -11,21 +11,21 @@ them updates the references in the same pull request, with
 so that the diff of ``tests/pinned/reference`` shows what changed and by how much.
 
 The tolerances are above the differences between machines and below a change of
-method. They were set from the catalogues of the test images as made with five
-builds of the linear algebra library (Accelerate, and OpenBLAS with four of its
-kernels), with numpy 2.5 and scipy 1.18:
+method: turning the covariance of the pixels off moves the values by 0.2 to 0.5
+of their uncertainty. They were set from the catalogues of the test images as
+made on macOS (arm64) with five builds of the linear algebra library, and on
+Linux (x86_64) with numpy 2.2 to 2.5:
 
-- A component that is alone in its island was the same to 3e-9 of its
-  uncertainty, and its other columns to 4e-10 of their value.
+- A component that is alone in its island was the same to 1e-3 of its
+  uncertainty everywhere, and to 3e-9 on one machine. Its uncertainties were the
+  same to 4e-10 on one machine, and to 1e-4 between macOS and Linux.
 - A component that shares its island was not. The fit of a blend inverts a
   matrix that is close to singular, so its values moved by up to 4e-3 of their
   uncertainty and its uncertainties by up to 7e-3 of their value. These get
-  looser tolerances, which are still below a change of method: turning the
-  covariance of the pixels off moves the values by 0.2 to 0.5 of their
-  uncertainty.
-
-The same catalogues were identical between numpy 2.2/scipy 1.15 and numpy
-2.5/scipy 1.18 with the same library.
+  looser tolerances.
+- The fit of a few blends ends somewhere else altogether on another machine.
+  Those islands are listed where the test is, and are only checked to be there.
+  When another one turns up, list it too: do not loosen the tolerances for it.
 """
 
 import collections
@@ -41,7 +41,7 @@ REFERENCE = Path(__file__).parent / "pinned" / "reference"
 # A value that has an uncertainty may move by this fraction of it
 VALUE_TOLERANCE = 1e-3
 # and everything else by this fraction of itself
-RELATIVE_TOLERANCE = 1e-6
+RELATIVE_TOLERANCE = 1e-3
 # The same, for a component that shares its island with others
 BLENDED_VALUE_TOLERANCE = 2e-2
 BLENDED_RELATIVE_TOLERANCE = 5e-2
@@ -102,7 +102,7 @@ def _blended(table):
     return np.array([count[island] > 1 for island in islands], dtype=bool)
 
 
-def _compare_tables(new, ref, key, atol=0.0):
+def _compare_tables(new, ref, key, atol=0.0, unstable=()):
     if new.colnames != ref.colnames:
         added = [c for c in new.colnames if c not in ref.colnames]
         removed = [c for c in ref.colnames if c not in new.colnames]
@@ -128,6 +128,12 @@ def _compare_tables(new, ref, key, atol=0.0):
     if "local_rms" in ref.colnames:
         noise = float(np.nanmedian(np.abs(np.asarray(ref["local_rms"], dtype=float))))
     blended = _blended(ref)
+    skipped = np.zeros(len(ref), dtype=bool)
+    if len(unstable) > 0:
+        skipped = np.isin(np.asarray(ref["island"]), list(unstable))
+        absent = [island for island in unstable if island not in ref["island"]]
+        if absent:
+            return [f"the islands {absent} are listed as unstable, but are not there"]
     value_tolerance = np.where(blended, BLENDED_VALUE_TOLERANCE, VALUE_TOLERANCE)
     relative_tolerance = np.where(blended, BLENDED_RELATIVE_TOLERANCE, RELATIVE_TOLERANCE)
 
@@ -141,7 +147,7 @@ def _compare_tables(new, ref, key, atol=0.0):
             problems.append(f"{column}: was {b.dtype}, is now {a.dtype}")
             continue
         if _is_text(a) or (a.dtype.kind != "f" and b.dtype.kind != "f"):
-            bad = a != b
+            bad = (a != b) & ~skipped
         else:
             a, b = a.astype(float), b.astype(float)
             with np.errstate(invalid="ignore", divide="ignore"):
@@ -170,7 +176,7 @@ def _compare_tables(new, ref, key, atol=0.0):
                 # The angle of a round source is not known, and how unknown
                 # depends on the last digits of the fit: 1e3 or 1e13 degrees
                 same |= (a >= 180) & (b >= 180)
-            bad = ~same
+            bad = ~same & ~skipped
         if not np.any(bad):
             continue
         worst = int(np.flatnonzero(bad)[0])
@@ -185,7 +191,7 @@ def _compare_tables(new, ref, key, atol=0.0):
     return problems
 
 
-def check_table(table, name, update, key=("island", "source"), atol=0.0):
+def check_table(table, name, update, key=("island", "source"), atol=0.0, unstable=()):
     """
     Compare a table with its pinned reference, or write the reference.
 
@@ -207,6 +213,9 @@ def check_table(table, name, update, key=("island", "source"), atol=0.0):
     atol : float
         How far a number that has no uncertainty may move, as well as by
         RELATIVE_TOLERANCE of itself, for numbers that are close to zero.
+    unstable : tuple
+        Islands whose fit depends on the machine. Their rows have to be there,
+        and are not compared.
     """
     table = table[[c for c in table.colnames if c not in EXCLUDED]]
     table.meta.clear()
@@ -217,7 +226,7 @@ def check_table(table, name, update, key=("island", "source"), atol=0.0):
     if not path.exists():
         _missing(path)
     reference = Table.read(path, format="ascii.ecsv")
-    problems = _compare_tables(table, reference, key, atol)
+    problems = _compare_tables(table, reference, key, atol, unstable)
     if problems:
         _fail(path.name, problems)
 
