@@ -2150,7 +2150,8 @@ class SourceFinder:
             disable=not progress,
         ) as pbar:
             for i, g in enumerate(island_groups):
-                srcs = self._refit_islands(g, stage, outerclip, istart=i)
+                # the numbers of the islands go on from one group to the next
+                srcs = self._refit_islands(g, stage, outerclip, istart=i * group_size)
                 # update bar as each individual island is fit
                 pbar.update(1)
                 sources.extend(srcs)

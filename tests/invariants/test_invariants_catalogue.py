@@ -204,26 +204,25 @@ def check_island_and_source(components):
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Priorized fitting numbers the islands from i in the i'th batch of 20 "
-    "islands, so with more than 20 islands the numbers are repeated: the first "
-    "batch has islands 0 to 19, the second 1 to 20",
-)
 def test_identifiers_of_many_priorized_islands():
+    """
+    The islands are fitted in batches of 20, and their numbers go on from one
+    batch to the next
+    """
     # this catalogue is fitted without regrouping, so it has more than 20 islands
     components, _ = catalogue("priorized 3")
     if len(components) < 40:
         raise AssertionError(f"only {len(components)} components")
     check_island_and_source(components)
+    islands = sorted({s.island for s in components})
+    if len(islands) <= 20:
+        raise AssertionError(f"only {len(islands)} islands, which is one batch")
 
 
 @pytest.mark.parametrize("name", BLIND + PRIORIZED)
 def test_identifiers(name):
     components, _ = catalogue(name)
-    if name != "priorized 3":
-        check_island_and_source(components)
+    check_island_and_source(components)
     if len({s.uuid for s in components}) != len(components):
         raise AssertionError("uuid is not unique")
     fail_if(
