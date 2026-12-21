@@ -12,7 +12,9 @@ import uuid
 
 import numpy as np
 import pytest
+from astropy.io import fits
 from astropy.table import Table
+from astropy.wcs import WCS
 
 import simulate
 from AegeanTools import catalogs, flags
@@ -117,9 +119,13 @@ def test_ranges(name):
     fail_if(
         [s.dec for s in components if not -90 <= s.dec <= 90], "dec is not in [-90, 90]"
     )
-    # the noise is blank when the source is at the edge of the noise map
+    # also for a source at the edge of the image, whose own pixel is blank
     fail_if(
-        [s.local_rms for s in components if s.local_rms <= 0], "local_rms is not > 0"
+        [s.local_rms for s in components if not s.local_rms > 0], "local_rms is not > 0"
+    )
+    fail_if(
+        [s.background for s in components if not np.isfinite(s.background)],
+        "background is blank",
     )
     fail_if(
         [s.flags for s in components if s.flags < 0 or s.flags & ~ALL_FLAGS],
@@ -204,26 +210,25 @@ def check_island_and_source(components):
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="Priorized fitting numbers the islands from i in the i'th batch of 20 "
-    "islands, so with more than 20 islands the numbers are repeated: the first "
-    "batch has islands 0 to 19, the second 1 to 20",
-)
 def test_identifiers_of_many_priorized_islands():
+    """
+    The islands are fitted in batches of 20, and their numbers go on from one
+    batch to the next
+    """
     # this catalogue is fitted without regrouping, so it has more than 20 islands
     components, _ = catalogue("priorized 3")
     if len(components) < 40:
         raise AssertionError(f"only {len(components)} components")
     check_island_and_source(components)
+    islands = sorted({s.island for s in components})
+    if len(islands) <= 20:
+        raise AssertionError(f"only {len(islands)} islands, which is one batch")
 
 
 @pytest.mark.parametrize("name", BLIND + PRIORIZED)
 def test_identifiers(name):
     components, _ = catalogue(name)
-    if name != "priorized 3":
-        check_island_and_source(components)
+    check_island_and_source(components)
     if len({s.uuid for s in components}) != len(components):
         raise AssertionError("uuid is not unique")
     fail_if(
@@ -269,6 +274,46 @@ def test_islands(name):
         raise AssertionError("there are no islands of two components")
 
 
+def test_background_and_noise_of_a_component():
+    """
+    background and local_rms are the values of the maps at the pixel that is
+    nearest to the component, within the box of its island. Where that pixel is
+    blank, they are those of the nearest pixel of the box that is not
+    """
+    components, islands = catalogue("real")
+    rms = fits.getdata(FILES + "1904-66_SIN_rms.fits")
+    bkg = fits.getdata(FILES + "1904-66_SIN_bkg.fits")
+    wcs = WCS(fits.getheader(FILES + "1904-66_SIN.fits")).celestial
+    cols, rows = wcs.all_world2pix([[s.ra, s.dec] for s in components], 0).T
+    # the first and the last row, then the first and the last column, of an island
+    boxes = {i.island: i.extent for i in islands}
+
+    checked, on_blank, wrong = 0, 0, []
+    for s, row, col in zip(components, rows, cols):
+        # rounding decides for a component that is on the border of two pixels
+        if min(abs(row % 1 - 0.5), abs(col % 1 - 0.5)) < 0.01:
+            continue
+        first_row, end_row, first_col, end_col = boxes[s.island]
+        i = int(np.clip(np.rint(row), first_row, end_row - 1))
+        j = int(np.clip(np.rint(col), first_col, end_col - 1))
+        pixels = [(i, j)]
+        if not np.isfinite(rms[i, j]):
+            on_blank += 1
+            box = np.s_[first_row:end_row, first_col:end_col]
+            filled = np.argwhere(np.isfinite(rms[box])) + (first_row, first_col)
+            distance = np.hypot(filled[:, 0] - row, filled[:, 1] - col)
+            # more than one pixel can be the nearest
+            pixels = [tuple(p) for p in filled[distance < distance.min() + 1e-3]]
+        checked += 1
+        if not any(s.local_rms == rms[p] and s.background == bkg[p] for p in pixels):
+            wrong.append((s.island, s.source))
+    if checked < 40 or on_blank < 1:
+        raise AssertionError(
+            f"{checked} components were checked, {on_blank} of them on a blank pixel"
+        )
+    fail_if(wrong, "background or local_rms is not that of the nearest pixel")
+
+
 @pytest.mark.parametrize("name", PRIORIZED)
 def test_priorized_keeps_the_identity_of_the_input(name):
     components, _ = catalogue(name)
@@ -310,22 +355,11 @@ def position_error(extension):
     )
 
 
-@pytest.mark.parametrize("extension", ["csv", "tab", "vot"])
+@pytest.mark.parametrize("extension", ["csv", "tab", "vot", "fits"])
 def test_positions_of_the_tables(extension):
     """The positions in the tables are those that were measured"""
     if position_error(extension) > 1e-6:
         raise AssertionError(f"ra changes by {position_error(extension):.2g} arcsec")
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="FITS tables are written with 32 bit floats, which rounds ra and dec by "
-    "up to 0.05 arcsec in this image. The other formats keep the full precision",
-)
-def test_positions_of_the_fits_table():
-    if position_error("fits") > 1e-6:
-        raise AssertionError(f"ra changes by {position_error('fits'):.2g} arcsec")
 
 
 def test_names_of_the_columns():

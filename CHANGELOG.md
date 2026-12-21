@@ -8,6 +8,10 @@ General
 
 Aegean
 - Fix `--blankout`, which blanked whole rows of the image instead of the pixels of the islands, and crashed on images that are wider than they are tall
+- **Priorized fitting of more than 20 islands no longer repeats island numbers.** The islands are fitted in groups of 20, and the second group was numbered from 1 instead of 20, the third from 2, and so on, so that two islands could have the same number. The first 20 islands keep their numbers and the others get new ones
+- **`background` and `local_rms` of a component are now those of its own pixel**, and not of the pixel one row and one column further on. In the test images `local_rms` changes by up to 3%, with a median of 0.7%. No other column changes
+- A component on a blank pixel, at the edge of an image, gets the `background` and `local_rms` of the nearest pixel that is not blank. It could be left without them before
+- **FITS catalogues hold their floats in 64 bits**, as the other formats do. 32 bits rounded `ra` and `dec` by up to 0.05 arcsec in the test image. Catalogues with 32 bit floats are read as before
 
 MIMAS
 - No `SyntaxWarning: invalid escape sequence` on the first import with Python 3.12 or later
