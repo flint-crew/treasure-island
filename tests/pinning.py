@@ -28,6 +28,8 @@ Linux (x86_64) with numpy 2.2 to 2.5:
   When another one turns up, list it too: do not loosen the tolerances for it.
 """
 
+from __future__ import annotations
+
 import collections
 import difflib
 from pathlib import Path

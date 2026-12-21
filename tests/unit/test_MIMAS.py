@@ -3,12 +3,16 @@
 Test MIMAS.py
 """
 
-from AegeanTools import MIMAS, __version__
-from AegeanTools.regions import Region
+from __future__ import annotations
+
+import os
+
+import numpy as np
 from astropy.io import fits
 from astropy.table import Table
-import numpy as np
-import os
+
+from AegeanTools import MIMAS, __version__
+from AegeanTools.regions import Region
 
 __author__ = "Paul Hancock"
 

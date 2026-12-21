@@ -4,6 +4,8 @@ The catalogues that aegean makes from the test images, compared with those in
 to update them.
 """
 
+from __future__ import annotations
+
 import os
 import sys
 

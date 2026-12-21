@@ -3,7 +3,12 @@
 Test wcs_helpers.py
 """
 
+from __future__ import annotations
+
 import numpy as np
+from astropy.io import fits
+from numpy.testing import assert_almost_equal
+
 from AegeanTools.wcs_helpers import (
     Beam,
     WCSHelper,
@@ -11,8 +16,6 @@ from AegeanTools.wcs_helpers import (
     get_beam,
     get_pixinfo,
 )
-from astropy.io import fits
-from numpy.testing import assert_almost_equal
 
 __author__ = "Paul Hancock"
 

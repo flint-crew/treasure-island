@@ -1,8 +1,11 @@
 #! /usr/bin/env python
 
-from AegeanTools.CLI import SR6
+from __future__ import annotations
+
 import os
 import sys
+
+from AegeanTools.CLI import SR6
 
 image_SIN = "tests/test_files/1904-66_SIN.fits"
 maskfile = "tests/test_files/mask.fits"

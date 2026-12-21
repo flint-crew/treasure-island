@@ -1,9 +1,12 @@
 #! /usr/bin/env python
 
 # standard imports
-import configargparse
+from __future__ import annotations
+
 import multiprocessing
 import os
+
+import configargparse
 
 from AegeanTools import BANE, __citation__, __version__
 from AegeanTools.logging import logger, logging

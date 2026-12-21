@@ -1,6 +1,9 @@
 #! /usr/bin/env python
-import configargparse
+from __future__ import annotations
+
 import sys
+
+import configargparse
 
 from AegeanTools import MIMAS, __citation__, __version__
 from AegeanTools.logging import logger, logging

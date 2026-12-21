@@ -15,6 +15,8 @@ noise, not only the one that is used:
   up to 0.26 where the measurements are not biased, so it has to be within 0.5.
 """
 
+from __future__ import annotations
+
 import pytest
 
 import simulate

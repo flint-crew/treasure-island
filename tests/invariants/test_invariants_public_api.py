@@ -10,6 +10,8 @@ Every module of the package is covered, whether it is in the documentation or
 not, apart from those whose names start with an underscore.
 """
 
+from __future__ import annotations
+
 import argparse
 import enum
 import importlib

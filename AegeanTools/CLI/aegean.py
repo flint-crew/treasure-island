@@ -1,13 +1,14 @@
 #! /usr/bin/env python
 
-import configargparse
-
 # import logging.config
+from __future__ import annotations
+
 import multiprocessing
 import os
 import sys
 
 import astropy
+import configargparse
 import lmfit
 import numpy as np
 import scipy

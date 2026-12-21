@@ -3,9 +3,12 @@
 Test fitting.py
 """
 
+from __future__ import annotations
+
 import lmfit
 import numpy as np
 from astropy.io import fits
+
 from AegeanTools import fitting
 from AegeanTools.models import ComponentSource
 from AegeanTools.wcs_helpers import WCSHelper

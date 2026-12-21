@@ -18,6 +18,8 @@ fit of such a blend depends on the machine: they moved by up to 1e-6 between
 builds of the linear algebra library. A count that changes at all is seen.
 """
 
+from __future__ import annotations
+
 import pytest
 from astropy.table import Table
 

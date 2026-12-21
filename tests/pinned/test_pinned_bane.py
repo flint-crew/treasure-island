@@ -8,6 +8,8 @@ text. They are not at the points of BANE's grid, so that they are of pixels that
 are interpolated.
 """
 
+from __future__ import annotations
+
 import shutil
 import sys
 

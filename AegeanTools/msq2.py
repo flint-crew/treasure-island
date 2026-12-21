@@ -4,7 +4,10 @@ Provie a class which performs the marching squares algorithm on an image.
 The desired output is a set of regions / contours.
 """
 
+from __future__ import annotations
+
 from copy import copy
+
 import numpy as np
 
 __author__ = "Paul Hancock"

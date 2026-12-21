@@ -5,6 +5,8 @@ This module contains all of the BANE specific code
 The function filter_image should be imported from elsewhere and run as is.
 """
 
+from __future__ import annotations
+
 import copy
 import multiprocessing
 import os
@@ -19,7 +21,6 @@ from AegeanTools.logging import logger
 
 from . import __version__
 from .fits_tools import compress
-
 
 __author__ = "Paul Hancock"
 

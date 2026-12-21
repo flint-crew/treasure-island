@@ -6,6 +6,8 @@ TODO: Write an in/out reader for MOC formats described by
 http://arxiv.org/abs/1505.02937
 """
 
+from __future__ import annotations
+
 import os
 import re
 

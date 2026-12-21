@@ -7,6 +7,8 @@ The limits are those of tests/truth/test_truth_blind.py. In eight realisations
 of the noise the ratios were 0.90 to 1.12 and the biases up to 0.35.
 """
 
+from __future__ import annotations
+
 import pytest
 
 import simulate

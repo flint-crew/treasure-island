@@ -4,11 +4,14 @@ Script to fix the BEAM info for images created by AIPS
 Will read beam info from HISTORY and put it into the correct fits keywords
 """
 
+from __future__ import annotations
+
 __author__ = ["Guo Shaoguang", "Paul Hancock"]
 __institute__ = "Shanghai Astronomical Observatory"
 
-import sys
 import argparse
+import sys
+
 from AegeanTools.fits_tools import load_file_or_hdu
 from AegeanTools.wcs_helpers import fix_aips_header
 

@@ -10,9 +10,12 @@ Tools for manipulating angles on the surface of a sphere
 also angle <-> string conversion tools for Aegean
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
 import math
+
 import numpy as np
 
 

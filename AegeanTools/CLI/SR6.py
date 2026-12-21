@@ -1,8 +1,10 @@
 #! /usr/bin/env python
-import configargparse
+from __future__ import annotations
+
 import os
 import sys
 
+import configargparse
 import numpy as np
 from astropy.io import fits
 

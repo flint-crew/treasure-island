@@ -3,15 +3,19 @@
 Test fits_interp.py
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
+import os
+
+import numpy as np
+from astropy.io import fits
+
 from AegeanTools import fits_tools
-from AegeanTools.wcs_helpers import WCSHelper
 from AegeanTools.angle_tools import gcd
 from AegeanTools.exceptions import AegeanError
-from astropy.io import fits
-import numpy as np
-import os
+from AegeanTools.wcs_helpers import WCSHelper
 
 
 def test_load_file_or_hdu():

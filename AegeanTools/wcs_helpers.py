@@ -5,6 +5,8 @@ part of the WCS toolkit, as well as some wrappers around the provided tools
 to make them a lot easier to use.
 """
 
+from __future__ import annotations
+
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS

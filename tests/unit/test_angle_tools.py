@@ -3,11 +3,14 @@
 Test the angle_tools module
 """
 
+from __future__ import annotations
+
 import astropy.units as u
 import numpy as np
-from AegeanTools import angle_tools as at
 from astropy.coordinates import Angle
 from numpy.testing import assert_almost_equal, assert_approx_equal
+
+from AegeanTools import angle_tools as at
 
 __author__ = "Paul Hancock"
 

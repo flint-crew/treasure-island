@@ -3,6 +3,8 @@
 The Aegean source finding program.
 """
 
+from __future__ import annotations
+
 import copy
 import math
 import multiprocessing
@@ -14,8 +16,7 @@ from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
 from scipy.special import erf
 from tqdm import tqdm
 
-from . import cluster, flags
-from . import __version__
+from . import __version__, cluster, flags
 from .angle_tools import bear, dec2dms, dec2hms, gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list

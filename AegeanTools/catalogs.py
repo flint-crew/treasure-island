@@ -3,6 +3,8 @@
 Module for reading at writing catalogs
 """
 
+from __future__ import annotations
+
 import os
 import re
 import sqlite3

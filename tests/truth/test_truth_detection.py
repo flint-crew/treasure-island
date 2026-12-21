@@ -7,6 +7,8 @@ The limits were checked with eight realisations of the noise, not only the one
 that is used. What was seen in those is given with each.
 """
 
+from __future__ import annotations
+
 import pytest
 
 import simulate

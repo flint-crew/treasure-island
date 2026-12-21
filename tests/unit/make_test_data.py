@@ -1,4 +1,6 @@
 #! /usr/bin/env python
+from __future__ import annotations
+
 from copy import deepcopy
 
 import numpy as np

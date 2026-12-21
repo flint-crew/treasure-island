@@ -3,10 +3,13 @@
 Test models.py
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
-from AegeanTools import models
 import numpy as np
+
+from AegeanTools import models
 
 
 def test_simple_source():

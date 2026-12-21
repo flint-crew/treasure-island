@@ -3,6 +3,8 @@
 Test exceptions.py
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
 

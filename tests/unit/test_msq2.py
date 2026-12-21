@@ -3,7 +3,10 @@
 Test msq2.py
 """
 
+from __future__ import annotations
+
 import numpy as np
+
 from AegeanTools.msq2 import MarchingSquares
 
 __author__ = "Paul Hancock"

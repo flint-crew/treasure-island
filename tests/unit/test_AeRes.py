@@ -3,12 +3,15 @@
 Test the AeRes module
 """
 
+from __future__ import annotations
+
 import os
 
 import numpy as np
+from astropy.io import fits
+
 from AegeanTools import AeRes as ar
 from AegeanTools import catalogs, wcs_helpers
-from astropy.io import fits
 
 __author__ = "Paul Hancock"
 

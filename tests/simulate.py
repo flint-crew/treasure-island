@@ -7,6 +7,8 @@ Each case is only run once per session, and removes its image, which is several
 megabytes, as pytest keeps the temporary directories of its last runs.
 """
 
+from __future__ import annotations
+
 import functools
 import os
 from typing import NamedTuple

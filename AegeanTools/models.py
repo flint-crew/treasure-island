@@ -4,6 +4,8 @@ Different types of sources that Aegean is able to fit
 
 """
 
+from __future__ import annotations
+
 import uuid
 
 import numpy as np

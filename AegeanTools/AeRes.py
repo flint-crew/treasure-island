@@ -6,6 +6,8 @@ Aegean Residual (AeRes) has the following capability:
 - write model and residual files
 """
 
+from __future__ import annotations
+
 import numpy as np
 from astropy.io import fits
 

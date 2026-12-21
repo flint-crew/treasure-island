@@ -3,9 +3,12 @@
 Test regions.py
 """
 
+from __future__ import annotations
+
 import os
 
 import numpy as np
+
 from AegeanTools.regions import Region
 
 __author__ = "Paul Hancock"

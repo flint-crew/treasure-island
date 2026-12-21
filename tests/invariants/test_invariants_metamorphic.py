@@ -6,6 +6,8 @@ The measurements agree to 1e-10 of their uncertainty or better as this is
 written, so they are compared to 1e-6 of it.
 """
 
+from __future__ import annotations
+
 import os
 
 import numpy as np

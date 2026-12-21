@@ -4,6 +4,8 @@ columns, what an unknown uncertainty looks like, how the rows are identified, an
 what the tables that are written contain.
 """
 
+from __future__ import annotations
+
 import functools
 import os
 import uuid

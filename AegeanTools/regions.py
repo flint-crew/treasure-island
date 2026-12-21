@@ -3,10 +3,12 @@
 Describe sky areas as a collection of HEALPix pixels
 """
 
+from __future__ import annotations
+
+import _pickle as cPickle
 import datetime
 import os
 
-import _pickle as cPickle
 import astropy.units as u
 import healpy as hp
 import numpy as np

@@ -3,6 +3,8 @@
 Tests for modules that are too small to warrant their own test suite
 """
 
+from __future__ import annotations
+
 __author__ = "Paul Hancock"
 
 
