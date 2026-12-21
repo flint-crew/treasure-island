@@ -1,3 +1,13 @@
+### December 21 2026
+
+General
+- New tests of the results, in three layers. `tests/truth` compares what is measured in simulated images with what was put into them, `tests/invariants` checks what must hold whatever the method, including the public functions and the options of the programs, and `tests/pinned` compares the catalogues and maps of the test images with references
+- **A change that moves the results has to update `tests/pinned/reference` in the same pull request**, with `pytest tests/pinned tests/invariants --update-pinned`, and say so here
+- The tests run once a week as well, to see a new release of a dependency that changes the results
+
+Aegean
+- Fix `--blankout`, which blanked whole rows of the image instead of the pixels of the islands, and crashed on images that are wider than they are tall
+
 ### December 17 2026
 
 BANE_fft

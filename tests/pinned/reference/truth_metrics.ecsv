@@ -1,0 +1,213 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - {name: metric, datatype: string}
+# - {name: value, datatype: float64}
+# schema: astropy-2.0
+metric value
+"blind/model noise/default/sources" 144.0
+"blind/model noise/default/measured_ra" 144.0
+"blind/model noise/default/bias_ra" 0.1117
+"blind/model noise/default/ratio_ra" 0.9679
+"blind/model noise/default/measured_dec" 144.0
+"blind/model noise/default/bias_dec" 0.0267
+"blind/model noise/default/ratio_dec" 0.98
+"blind/model noise/default/measured_peak_flux" 144.0
+"blind/model noise/default/bias_peak_flux" 0.061
+"blind/model noise/default/ratio_peak_flux" 1.016
+"blind/model noise/default/measured_int_flux" 144.0
+"blind/model noise/default/bias_int_flux" -0.1052
+"blind/model noise/default/ratio_int_flux" 0.908
+"blind/model noise/default/measured_a" 144.0
+"blind/model noise/default/bias_a" -0.1172
+"blind/model noise/default/ratio_a" 1.1119
+"blind/model noise/default/measured_b" 144.0
+"blind/model noise/default/bias_b" -0.0801
+"blind/model noise/default/ratio_b" 0.9425
+"blind/model noise/default/measured_pa" 144.0
+"blind/model noise/default/bias_pa" 0.0143
+"blind/model noise/default/ratio_pa" 0.9546
+"blind/beam noise/default/sources" 144.0
+"blind/beam noise/default/measured_ra" 144.0
+"blind/beam noise/default/bias_ra" -0.1532
+"blind/beam noise/default/ratio_ra" 1.3675
+"blind/beam noise/default/measured_dec" 144.0
+"blind/beam noise/default/bias_dec" -0.068
+"blind/beam noise/default/ratio_dec" 1.296
+"blind/beam noise/default/measured_peak_flux" 144.0
+"blind/beam noise/default/bias_peak_flux" 0.0318
+"blind/beam noise/default/ratio_peak_flux" 1.2942
+"blind/beam noise/default/measured_int_flux" 144.0
+"blind/beam noise/default/bias_int_flux" 0.4023
+"blind/beam noise/default/ratio_int_flux" 1.2397
+"blind/beam noise/default/measured_a" 144.0
+"blind/beam noise/default/bias_a" 0.1005
+"blind/beam noise/default/ratio_a" 1.3141
+"blind/beam noise/default/measured_b" 144.0
+"blind/beam noise/default/bias_b" 0.3115
+"blind/beam noise/default/ratio_b" 1.1203
+"blind/beam noise/default/measured_pa" 144.0
+"blind/beam noise/default/bias_pa" -0.0451
+"blind/beam noise/default/ratio_pa" 1.1656
+"blind/white noise/nocov/sources" 140.0
+"blind/white noise/nocov/measured_ra" 140.0
+"blind/white noise/nocov/bias_ra" -0.0189
+"blind/white noise/nocov/ratio_ra" 0.9959
+"blind/white noise/nocov/measured_dec" 140.0
+"blind/white noise/nocov/bias_dec" 0.118
+"blind/white noise/nocov/ratio_dec" 1.0455
+"blind/white noise/nocov/measured_peak_flux" 140.0
+"blind/white noise/nocov/bias_peak_flux" -0.5457
+"blind/white noise/nocov/ratio_peak_flux" 0.9711
+"blind/white noise/nocov/measured_int_flux" 140.0
+"blind/white noise/nocov/bias_int_flux" 0.854
+"blind/white noise/nocov/ratio_int_flux" 1.0002
+"blind/white noise/nocov/measured_a" 140.0
+"blind/white noise/nocov/bias_a" 0.7829
+"blind/white noise/nocov/ratio_a" 1.1188
+"blind/white noise/nocov/measured_b" 140.0
+"blind/white noise/nocov/bias_b" 0.5753
+"blind/white noise/nocov/ratio_b" 0.9457
+"blind/white noise/nocov/measured_pa" 140.0
+"blind/white noise/nocov/bias_pa" -0.0194
+"blind/white noise/nocov/ratio_pa" 0.8784
+"noise only/false_detections" 4.0
+"points/snr 6/found" 134.0
+"points/snr 6/other_detections" 0.0
+"points/snr 6/measured_ra" 134.0
+"points/snr 6/bias_ra" 0.0987
+"points/snr 6/ratio_ra" 0.9878
+"points/snr 6/measured_dec" 134.0
+"points/snr 6/bias_dec" -0.0482
+"points/snr 6/ratio_dec" 0.9673
+"points/snr 6/measured_peak_flux" 134.0
+"points/snr 6/bias_peak_flux" 0.4643
+"points/snr 6/ratio_peak_flux" 0.7589
+"points/snr 7/found" 143.0
+"points/snr 7/other_detections" 0.0
+"points/snr 7/measured_ra" 143.0
+"points/snr 7/bias_ra" 0.0172
+"points/snr 7/ratio_ra" 0.9431
+"points/snr 7/measured_dec" 143.0
+"points/snr 7/bias_dec" 0.0136
+"points/snr 7/ratio_dec" 1.0825
+"points/snr 7/measured_peak_flux" 143.0
+"points/snr 7/bias_peak_flux" 0.33
+"points/snr 7/ratio_peak_flux" 0.9173
+"points/snr 8/found" 144.0
+"points/snr 8/other_detections" 0.0
+"points/snr 8/measured_ra" 144.0
+"points/snr 8/bias_ra" 0.0825
+"points/snr 8/ratio_ra" 1.0892
+"points/snr 8/measured_dec" 144.0
+"points/snr 8/bias_dec" 0.0389
+"points/snr 8/ratio_dec" 1.0784
+"points/snr 8/measured_peak_flux" 144.0
+"points/snr 8/bias_peak_flux" -0.0073
+"points/snr 8/ratio_peak_flux" 0.9558
+"points/snr 10/found" 144.0
+"points/snr 10/other_detections" 0.0
+"points/snr 10/measured_ra" 144.0
+"points/snr 10/bias_ra" 0.0358
+"points/snr 10/ratio_ra" 0.897
+"points/snr 10/measured_dec" 144.0
+"points/snr 10/bias_dec" 0.1063
+"points/snr 10/ratio_dec" 0.9517
+"points/snr 10/measured_peak_flux" 144.0
+"points/snr 10/bias_peak_flux" 0.1689
+"points/snr 10/ratio_peak_flux" 0.977
+"points/snr 20/found" 144.0
+"points/snr 20/other_detections" 1.0
+"points/snr 20/measured_ra" 144.0
+"points/snr 20/bias_ra" 0.0785
+"points/snr 20/ratio_ra" 1.0495
+"points/snr 20/measured_dec" 144.0
+"points/snr 20/bias_dec" -0.0704
+"points/snr 20/ratio_dec" 1.0373
+"points/snr 20/measured_peak_flux" 144.0
+"points/snr 20/bias_peak_flux" 0.0718
+"points/snr 20/ratio_peak_flux" 1.1077
+"pairs/snr 20/0.6 beams/one_component" 100.0
+"pairs/snr 20/0.6 beams/two_components" 0.0
+"pairs/snr 20/0.6 beams/other" 0.0
+"pairs/snr 20/0.8 beams/one_component" 99.0
+"pairs/snr 20/0.8 beams/two_components" 1.0
+"pairs/snr 20/0.8 beams/other" 0.0
+"pairs/snr 20/1.0 beams/one_component" 4.0
+"pairs/snr 20/1.0 beams/two_components" 96.0
+"pairs/snr 20/1.0 beams/other" 0.0
+"pairs/snr 20/1.2 beams/one_component" 0.0
+"pairs/snr 20/1.2 beams/two_components" 100.0
+"pairs/snr 20/1.2 beams/other" 0.0
+"pairs/snr 20/1.5 beams/one_component" 0.0
+"pairs/snr 20/1.5 beams/two_components" 100.0
+"pairs/snr 20/1.5 beams/other" 0.0
+"pairs/snr 20/2.0 beams/one_component" 0.0
+"pairs/snr 20/2.0 beams/two_components" 100.0
+"pairs/snr 20/2.0 beams/other" 0.0
+"pairs/snr 20/3.0 beams/one_component" 0.0
+"pairs/snr 20/3.0 beams/two_components" 100.0
+"pairs/snr 20/3.0 beams/other" 0.0
+"pairs/snr 60/0.6 beams/one_component" 100.0
+"pairs/snr 60/0.6 beams/two_components" 0.0
+"pairs/snr 60/0.6 beams/other" 0.0
+"pairs/snr 60/0.8 beams/one_component" 100.0
+"pairs/snr 60/0.8 beams/two_components" 0.0
+"pairs/snr 60/0.8 beams/other" 0.0
+"pairs/snr 60/1.0 beams/one_component" 0.0
+"pairs/snr 60/1.0 beams/two_components" 100.0
+"pairs/snr 60/1.0 beams/other" 0.0
+"pairs/snr 60/1.2 beams/one_component" 0.0
+"pairs/snr 60/1.2 beams/two_components" 100.0
+"pairs/snr 60/1.2 beams/other" 0.0
+"pairs/snr 60/1.5 beams/one_component" 0.0
+"pairs/snr 60/1.5 beams/two_components" 100.0
+"pairs/snr 60/1.5 beams/other" 0.0
+"pairs/snr 60/2.0 beams/one_component" 0.0
+"pairs/snr 60/2.0 beams/two_components" 100.0
+"pairs/snr 60/2.0 beams/other" 0.0
+"pairs/snr 60/3.0 beams/one_component" 0.0
+"pairs/snr 60/3.0 beams/two_components" 100.0
+"pairs/snr 60/3.0 beams/other" 0.0
+"priorized/stage 1/sources" 144.0
+"priorized/stage 1/measured_peak_flux" 144.0
+"priorized/stage 1/bias_peak_flux" 0.0716
+"priorized/stage 1/ratio_peak_flux" 1.0067
+"priorized/stage 1/measured_int_flux" 144.0
+"priorized/stage 1/bias_int_flux" 0.0714
+"priorized/stage 1/ratio_int_flux" 1.0067
+"priorized/stage 2/sources" 144.0
+"priorized/stage 2/measured_peak_flux" 144.0
+"priorized/stage 2/bias_peak_flux" 0.0634
+"priorized/stage 2/ratio_peak_flux" 1.0476
+"priorized/stage 2/measured_int_flux" 144.0
+"priorized/stage 2/bias_int_flux" 0.0631
+"priorized/stage 2/ratio_int_flux" 1.0476
+"priorized/stage 2/measured_ra" 144.0
+"priorized/stage 2/bias_ra" 0.1289
+"priorized/stage 2/ratio_ra" 0.9445
+"priorized/stage 2/measured_dec" 144.0
+"priorized/stage 2/bias_dec" 0.3464
+"priorized/stage 2/ratio_dec" 0.9065
+"priorized/stage 3/sources" 144.0
+"priorized/stage 3/measured_peak_flux" 144.0
+"priorized/stage 3/bias_peak_flux" 0.123
+"priorized/stage 3/ratio_peak_flux" 1.051
+"priorized/stage 3/measured_int_flux" 144.0
+"priorized/stage 3/bias_int_flux" -0.2133
+"priorized/stage 3/ratio_int_flux" 0.9824
+"priorized/stage 3/measured_ra" 144.0
+"priorized/stage 3/bias_ra" -0.0005
+"priorized/stage 3/ratio_ra" 1.0979
+"priorized/stage 3/measured_dec" 144.0
+"priorized/stage 3/bias_dec" 0.0866
+"priorized/stage 3/ratio_dec" 0.9971
+"priorized/stage 3/measured_a" 144.0
+"priorized/stage 3/bias_a" -0.2293
+"priorized/stage 3/ratio_a" 1.0158
+"priorized/stage 3/measured_b" 144.0
+"priorized/stage 3/bias_b" -0.1498
+"priorized/stage 3/ratio_b" 1.0075
+"priorized/stage 3/measured_pa" 144.0
+"priorized/stage 3/bias_pa" -0.1179
+"priorized/stage 3/ratio_pa" 0.9868

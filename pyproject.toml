@@ -65,6 +65,17 @@ faster = ["AegeanTools[fast]","mpi4py>=4.1"]
 dev = ["pytest", "flake8"]
 docs = ["sphinx", "numpydoc", "sphinx-rtd-theme", "myst-parser"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# tests/simulate.py and tests/pinning.py are shared by the tests
+pythonpath = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "truth: what is measured in simulated images agrees with what was put in",
+    "invariant: properties of the results that hold whatever the method",
+    "pinned: the results are the ones in tests/pinned/reference",
+]
+
 [tool.uv]
 # The version comes from git, so a new commit or tag needs a new build
 cache-keys = [{file = "pyproject.toml"}, {git = {commit = true, tags = true}}]
