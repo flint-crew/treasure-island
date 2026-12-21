@@ -23,6 +23,8 @@ To work on the code use [uv](https://docs.astral.sh/uv/): `uv sync` installs it 
 
 Three kinds of tests guard the results. Those in `tests/truth` compare what is measured in simulated images with what was put into them, and those in `tests/invariants` check what must hold whatever the method, such as the columns of the catalogues and the options of the programs. Those in `tests/pinned` compare the catalogues and maps of the test images with the ones in `tests/pinned/reference`, so that the results do not move without it being seen. A change that is meant to move the results updates the references with `uv run pytest tests/pinned tests/invariants --update-pinned`, in the same pull request, with a line in the changelog: the diff of the references shows what moved and by how much.
 
+The style and the types of the code are checked as well. `uvx pre-commit run --all-files` runs [ruff](https://docs.astral.sh/ruff/) and some checks of the files, with the versions that are in `.pre-commit-config.yaml`, and after `uvx pre-commit install` git runs them before every commit. `uv run mypy` checks the types. The commits that only reformatted the code are listed in `.git-blame-ignore-revs`: GitHub leaves them out of its blame view, and `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` do the same.
+
 To build a docker image, which uses the versions in `uv.lock`, use `./containers/docker_build.sh`.
 
 `pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
