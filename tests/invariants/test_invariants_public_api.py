@@ -7,7 +7,9 @@ is not removed, renamed or added without it being seen. If the change is meant,
 update the references with ``--update-pinned`` and add it to the changelog.
 
 Every module of the package is covered, whether it is in the documentation or
-not, apart from those whose names start with an underscore.
+not, apart from those whose names start with an underscore. The names of the
+package that a module imports are covered too, as they can be imported from it.
+Those of other packages are not.
 """
 
 from __future__ import annotations
@@ -90,22 +92,25 @@ def class_members(full, cls):
 
 
 def members(module):
-    """A line for every public name that a module defines"""
+    """
+    A line for every public name that a module defines, and for every name of
+    another module of the package that can be imported from it: a program that
+    imports IslandSource from source_finder stops when that is no longer there
+    """
     lines = []
     for name, value in vars(module).items():
         if name.startswith("_") or inspect.ismodule(value):
             continue
         full = f"{module.__name__}.{name}"
-        defined_here = (
-            getattr(getattr(value, "py_func", value), "__module__", None)
-            == module.__name__
-        )
-        if inspect.isclass(value):
-            if defined_here:
+        owner = getattr(getattr(value, "py_func", value), "__module__", None)
+        defined_here = owner == module.__name__
+        if inspect.isclass(value) or callable(value):
+            if defined_here and inspect.isclass(value):
                 lines += class_members(full, value)
-        elif callable(value):
-            if defined_here:
+            elif defined_here:
                 lines.append(f"{full} {parameters(value)}")
+            elif owner is not None and owner.split(".")[0] == "AegeanTools":
+                lines.append(f"{full} [from {owner}]")
         elif isinstance(value, bool) or not isinstance(
             value, (int, float, str, tuple, list, dict)
         ):

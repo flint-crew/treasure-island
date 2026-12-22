@@ -14,28 +14,25 @@ import numpy as np
 from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
 from tqdm import tqdm
 
-from . import __version__, cluster, flags
+from . import __version__, _island_fit, cluster, flags
 from ._island_fit import CC2FHWM as CC2FHWM
-from ._island_fit import (
-    FWHM2CC,
-    fit_island,
-    fit_pixels,
-    flood,
-    initial_parameters,
-    make_island,
-    to_components,
-    to_island_source,
-)
-from ._island_fit import blank_island as _blank_island
-from ._island_fit import fix_shape as _fix_shape
-from ._island_fit import pa_limit as _pa_limit
+from ._island_fit import FWHM2CC as FWHM2CC
+from .angle_tools import bear as bear
+from .angle_tools import dec2dms as dec2dms
+from .angle_tools import dec2hms as dec2hms
+from .angle_tools import gcd as gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list
 from .exceptions import AegeanError, AegeanNaNModelError
 from .fits_tools import load_image_band, write_fits
-from .fitting import (
-    ntwodgaussian_lmfit,
-)
+from .fitting import Bmatrix as Bmatrix
+from .fitting import Cmatrix as Cmatrix
+from .fitting import bias_correct as bias_correct
+from .fitting import covar_errors as covar_errors
+from .fitting import do_lmfit as do_lmfit
+from .fitting import elliptical_gaussian as elliptical_gaussian
+from .fitting import errors as errors
+from .fitting import ntwodgaussian_lmfit
 from .logging import logger, logging
 from .models import (
     ComponentSource,
@@ -45,8 +42,15 @@ from .models import (
     SimpleSource,
     island_itergen,
 )
+from .models import IslandSource as IslandSource
+from .msq2 import MarchingSquares as MarchingSquares
 from .regions import Region
 from .wcs_helpers import Beam, WCSHelper
+
+# The imports that are written "name as name" are not used in this module since
+# the fit of an island moved to _island_fit. They could be imported from here
+# before, and other programs may do so. The functions of _island_fit are used
+# through the module, so that they do not become names of this one.
 
 __author__ = "Paul Hancock"
 
@@ -254,7 +258,7 @@ class SourceFinder:
 
         if outerclip is None:
             outerclip = innerclip
-        for data_box, xmin, xmax, ymin, ymax in flood(
+        for data_box, xmin, xmax, ymin, ymax in _island_fit.flood(
             data, rmsimg, innerclip, outerclip
         ):
             if domask and (self.region is not None):
@@ -318,7 +322,7 @@ class SourceFinder:
           The initial estimate of parameters for the components
           within this island.
         """
-        return initial_parameters(
+        return _island_fit.initial_parameters(
             data,
             rmsimg,
             curve,
@@ -358,7 +362,7 @@ class SourceFinder:
         rms = self.rmsimg[box]
         bkg = self.bkgimg[box]
 
-        sources = to_components(
+        sources = _island_fit.to_components(
             result,
             model,
             island_data.isle_num,
@@ -372,13 +376,15 @@ class SourceFinder:
 
         if self.blank:
             outerclip = island_data.scalars[1]
-            _blank_island(self.img, island_data.i, rms, outerclip, xmin, ymin)
+            _island_fit.blank_island(
+                self.img, island_data.i, rms, outerclip, xmin, ymin
+            )
 
         # calculate the integrated island flux if required
         if island_data.doislandflux:
             _, outerclip, _ = island_data.scalars
             sources.append(
-                to_island_source(
+                _island_fit.to_island_source(
                     island_data.i,
                     island_data.isle_num,
                     # an island without components is said to have one
@@ -1032,7 +1038,7 @@ class SourceFinder:
                     else:
                         logger.critical("Cannot determine pixel beam")
                 errs = np.nanmax(rmsimg[int(xmin) : int(xmax), int(ymin) : int(ymax)])
-                fit = fit_pixels(idata, params, pixbeam, errs, self.docov)
+                fit = _island_fit.fit_pixels(idata, params, pixbeam, errs, self.docov)
                 result, model = fit.result, fit.model
 
             # convert the results to a source object
@@ -1083,7 +1089,7 @@ class SourceFinder:
           The sources that were fit.
         """
 
-        island = make_island(
+        island = _island_fit.make_island(
             island_data, self.img, self.bkgimg, self.rmsimg, self.wcshelper
         )
         if island is None:
@@ -1106,7 +1112,7 @@ class SourceFinder:
             # this blanks the island in the image too, if that was asked for
             return self.result_to_components(result, model, island_data, is_flag)
 
-        return fit_island(
+        return _island_fit.fit_island(
             island,
             self.wcshelper,
             self.docov,
@@ -1538,7 +1544,7 @@ def fix_shape(source):
       any object with a/b/pa/err_a/err_b properties
 
     """
-    _fix_shape(source)
+    _island_fit.fix_shape(source)
 
 
 def pa_limit(pa):
@@ -1556,7 +1562,7 @@ def pa_limit(pa):
     pa : float
       Rotate position angle.
     """
-    return _pa_limit(pa)
+    return _island_fit.pa_limit(pa)
 
 
 def theta_limit(theta):
