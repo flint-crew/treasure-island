@@ -206,3 +206,96 @@ def test_fit_pixels_with_and_without_the_covariance(finder):
                 f"{name}: {with_cov.value} +- {with_cov.stderr} with the covariance, "
                 f"{without.value} +- {without.stderr} without"
             )
+
+
+def test_flood():
+    """Islands are the pixels above the flood clip that join one above the seed clip"""
+    data = np.zeros((9, 12))
+    # an island with a pixel above the seed clip
+    data[2:4, 2:5] = 4.5
+    data[2, 3] = 6.0
+    # one that only reaches the flood clip
+    data[6:8, 8:10] = 4.5
+    # a negative island
+    data[6, 2:4] = -7.0
+    found = list(island_fit.flood(data, np.ones_like(data), 5, 4))
+    boxes = sorted(box[1:] for box in found)
+    if boxes != [(2, 4, 2, 5), (6, 7, 2, 4)]:
+        raise AssertionError(f"islands at {boxes}")
+    for box, xmin, xmax, ymin, ymax in found:
+        if not np.array_equal(box, data[xmin:xmax, ymin:ymax]):
+            raise AssertionError("an island is not the pixels of its box")
+    # with one clip, it is the seed and the flood
+    if len(list(island_fit.flood(data, np.ones_like(data), 4))) != 3:
+        raise AssertionError("a clip of 4 does not give three islands")
+    if list(island_fit.flood(data, np.ones_like(data), 8)) != []:
+        raise AssertionError("islands above a clip of 8")
+
+
+def test_flood_blanks_what_is_not_of_the_island():
+    data = np.zeros((6, 6))
+    # two islands that are in each other's box, and are not joined
+    data[0, 0:4] = data[0:4, 0] = 6.0
+    data[2:4, 2:4] = 7.0
+    for box, xmin, xmax, ymin, ymax in island_fit.flood(data, np.ones_like(data), 5, 4):
+        kept = np.isfinite(box)
+        if not np.all(box[kept] == box[kept][0]):
+            raise AssertionError("an island has the pixels of another island")
+        if np.any(data[xmin:xmax, ymin:ymax][kept] < 4):
+            raise AssertionError("an island has pixels below the flood clip")
+
+
+def test_initial_parameters(finder):
+    """One component for each simulated source, at its peak and with the beam"""
+    for island_data in islands_of(finder):
+        island = make(finder, island_data)
+        params = island_fit.initial_parameters(
+            island.data,
+            island.rms,
+            island.curvature,
+            island.innerclip,
+            island.outerclip,
+            (island.xmin, island.ymin),
+            island.max_summits,
+            finder.wcshelper,
+        )
+        if params["components"].value != 1:
+            raise AssertionError(f"{params['components'].value} components")
+        peak = np.unravel_index(np.nanargmax(island.data), island.data.shape)
+        if (params["c0_xo"].value, params["c0_yo"].value) != peak:
+            raise AssertionError("the component does not start at the peak")
+        if params["c0_amp"].value != np.nanmax(island.data):
+            raise AssertionError("the component does not start with the peak flux")
+        if not np.isclose(params["c0_sy"].value, island.pixbeam.b * island_fit.FWHM2CC):
+            raise AssertionError("the component does not start with the beam")
+        # the method of the source finder is this function
+        if guess(finder, island) != params:
+            raise AssertionError("estimate_lmfit_parinfo gives another model")
+
+
+def test_initial_parameters_of_many_components(finder):
+    """max_summits limits the components that are fitted, not those that are found"""
+    data = np.full((9, 20), 5.0)
+    data[4, 4], data[4, 10], data[4, 16] = 30.0, 20.0, 10.0
+    curve = island_fit.curvature(data, 0, 9, 0, 20)
+    arguments = (data, np.ones_like(data), curve, 5, 4, (0, 0))
+    params = island_fit.initial_parameters(*arguments, None, finder.wcshelper)
+    if params["components"].value != 3:
+        raise AssertionError(f"{params['components'].value} components")
+    # the brightest first
+    if [params[f"c{i}_amp"].value for i in range(3)] != [30.0, 20.0, 10.0]:
+        raise AssertionError("the components are not in order of their peaks")
+    limited = island_fit.initial_parameters(*arguments, 2, finder.wcshelper)
+    if [limited[f"c{i}_amp"].vary for i in range(3)] != [True, True, False]:
+        raise AssertionError("max_summits does not fix the third component")
+
+
+def test_no_initial_parameters_without_a_summit(finder):
+    """A flat island has no maximum, so there is nothing to fit"""
+    data = np.full((5, 5), 6.0)
+    curve = np.zeros((5, 5), dtype=np.int8)
+    params = island_fit.initial_parameters(
+        data, np.ones_like(data), curve, 5, 4, (0, 0), None, finder.wcshelper
+    )
+    if params is not None:
+        raise AssertionError("a model for an island without a summit")
