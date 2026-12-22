@@ -1,7 +1,7 @@
 ### December 22 2026
 
 Aegean
-- The fit of an island is now a chain of functions, in the new module `AegeanTools/_island_fit.py`: `make_island`, `initial_parameters`, `fit_pixels`, `to_components` and `to_island_source`, and `fit_island` for all of them in order. They take the island, which is a dataclass, and the WCS helper as arguments, and nothing from the `SourceFinder`. No result changes. `SourceFinder.estimate_lmfit_parinfo` and `SourceFinder.result_to_components` remain, and call these functions. The module is private for now, as its functions will change when the model gets a description of its own
+- The fit of an island is now a chain of functions, in the new module `AegeanTools/_island_fit.py`: `make_island`, `initial_parameters`, `fit_pixels`, `to_components` and `to_island_source`, and `fit_island` for all of them in order. They take the island, which is a dataclass, and the WCS helper as arguments, and nothing from the `SourceFinder`. No result changes. `SourceFinder.estimate_lmfit_parinfo` and `SourceFinder.result_to_components` remain the steps of the blind fit: `fit_island` takes its initial guess and its conversion to sources as arguments, and the `SourceFinder` gives it these two methods, so a subclass that overrides them still changes the fit. The module is private for now, as its functions will change when the model gets a description of its own
 - For an island that starts in the first column of an image, the pixels of its last column are now compared with the column after it when its local maxima and minima are looked for. No test image has such an island
 - An island with a summit of blank pixels no longer stops the program with an `AttributeError`
 

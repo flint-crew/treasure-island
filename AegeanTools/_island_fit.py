@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -934,8 +934,105 @@ def to_island_source(
     return source
 
 
+def guess_island(island: Island, wcshelper: WCSHelper) -> lmfit.Parameters | None:
+    """
+    The initial guess of the components of an island, from its summits: see
+    :func:`initial_parameters`. None if the island has no summit.
+    """
+    return initial_parameters(
+        island.data,
+        island.rms,
+        island.curvature,
+        island.innerclip,
+        island.outerclip,
+        [island.xmin, island.ymin],
+        island.max_summits,
+        wcshelper,
+    )
+
+
+def island_sources(
+    island: Island,
+    result: lmfit.minimizer.MinimizerResult | DummyLM,
+    model: lmfit.Parameters,
+    is_flag: int,
+    wcshelper: WCSHelper,
+) -> list[ComponentSource | IslandSource]:
+    """
+    The sources of a fitted island: its components, from
+    :func:`to_components`, and the island itself, from
+    :func:`to_island_source`, if it has doislandflux.
+
+    Parameters
+    ----------
+    island : :class:`Island`
+      The island that was fitted.
+
+    result : lmfit.MinimizerResult
+      The fitting results, or a DummyLM if nothing was fitted.
+
+    model : lmfit.Parameters
+      The model that was fit.
+
+    is_flag : int
+      Flags to add to the components.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the sky coordinates and the beam.
+    """
+    components = to_components(
+        result,
+        model,
+        island.number,
+        island.xmin,
+        island.ymin,
+        is_flag,
+        island.bkg,
+        island.rms,
+        wcshelper,
+    )
+    sources: list[ComponentSource | IslandSource] = [*components]
+    if island.doislandflux:
+        sources.append(
+            to_island_source(
+                island.data,
+                island.number,
+                # an island without components is said to have one
+                max(len(components), 1),
+                (island.xmin, island.xmax, island.ymin, island.ymax),
+                island.outerclip,
+                island.bkg,
+                island.rms,
+                wcshelper,
+            )
+        )
+    return sources
+
+
+# The two steps of fit_island that can be replaced, which it takes as arguments.
+# The initial guess gives the model of an island, or None if it has nothing to
+# fit. The conversion takes the island, the result of the fit, the fitted
+# model and the flags to add, and gives the sources.
+InitialGuess = Callable[[Island, WCSHelper], lmfit.Parameters | None]
+Conversion = Callable[
+    [
+        Island,
+        lmfit.minimizer.MinimizerResult | DummyLM,
+        lmfit.Parameters,
+        int,
+        WCSHelper,
+    ],
+    list[ComponentSource | IslandSource],
+]
+
+
 def fit_island(
-    island: Island, wcshelper: WCSHelper, docov: bool, dobias: bool = False
+    island: Island,
+    wcshelper: WCSHelper,
+    docov: bool,
+    dobias: bool = False,
+    guess: InitialGuess = guess_island,
+    convert: Conversion = island_sources,
 ) -> list[ComponentSource | IslandSource]:
     """
     Find the components of an island and fit them: the initial guess, the fit
@@ -955,6 +1052,15 @@ def fit_island(
     dobias : bool
       Correct the fit for the bias that this correlation gives.
 
+    guess : function
+      The initial guess: the model of an island, with the values to start
+      from, or None if there is nothing to fit. :func:`guess_island` if it
+      is not given.
+
+    convert : function
+      The conversion of the fit to sources. :func:`island_sources` if it is
+      not given.
+
     Returns
     -------
     sources : list
@@ -967,16 +1073,7 @@ def fit_island(
     logger.debug("=====")
     logger.debug(f"Island ({island.number})")
 
-    params = initial_parameters(
-        idata,
-        rms,
-        island.curvature,
-        island.innerclip,
-        island.outerclip,
-        [island.xmin, island.ymin],
-        island.max_summits,
-        wcshelper,
-    )
+    params = guess(island, wcshelper)
     guessed_params = [params]
 
     # POC here which allows for multiple guesses to  be made
@@ -1053,32 +1150,8 @@ def fit_island(
         logger.debug(model.pretty_repr(oneline=False))
 
         # convert the fitting results to a list of sources [and islands]
-        components = to_components(
-            result,
-            model,
-            island.number,
-            island.xmin,
-            island.ymin,
-            is_flag,
-            island.bkg,
-            rms,
-            wcshelper,
-        )
-        sources: list[ComponentSource | IslandSource] = [*components]
-        if island.doislandflux:
-            sources.append(
-                to_island_source(
-                    idata,
-                    island.number,
-                    len(components),
-                    (island.xmin, island.xmax, island.ymin, island.ymax),
-                    island.outerclip,
-                    island.bkg,
-                    rms,
-                    wcshelper,
-                )
-            )
-        guessed_sources.append((components[0].residual_std, sources))
+        sources = convert(island, result, model, is_flag, wcshelper)
+        guessed_sources.append((float(np.std(result.residual)), sources))
 
     # choose the sources of the guess with the least residual, and the first
     # of them if there are several

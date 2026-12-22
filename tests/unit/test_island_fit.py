@@ -483,3 +483,56 @@ def test_fit_island_with_few_pixels(finder, pixels, expected):
     # an uncertainty that is not known is flagged
     if component.err_peak_flux == -1 and not component.flags & flags.FITERR:
         raise AssertionError("no uncertainty of the peak, and no flag for it")
+
+
+def test_fit_island_takes_its_steps_as_arguments(finder):
+    """The initial guess and the conversion are the functions that are given"""
+    island = make(finder, islands_of(finder)[0])
+    (expected,) = island_fit.fit_island(island, finder.wcshelper, True)
+    seen = []
+
+    def guess(island, wcshelper):
+        seen.append("guess")
+        return island_fit.guess_island(island, wcshelper)
+
+    def convert(island, result, model, is_flag, wcshelper):
+        seen.append("convert")
+        sources = island_fit.island_sources(island, result, model, is_flag, wcshelper)
+        for source in sources:
+            source.flags |= flags.WCSERR
+        return sources
+
+    (source,) = island_fit.fit_island(
+        island, finder.wcshelper, True, guess=guess, convert=convert
+    )
+    if seen != ["guess", "convert"]:
+        raise AssertionError(f"the steps that were called: {seen}")
+    if source.peak_flux != expected.peak_flux or not source.flags & flags.WCSERR:
+        raise AssertionError("not the sources of the conversion that was given")
+
+    # without a model there is nothing to fit, and nothing to convert
+    sources = island_fit.fit_island(
+        island, finder.wcshelper, True, guess=lambda island, wcs: None, convert=convert
+    )
+    if sources != [] or seen != ["guess", "convert"]:
+        raise AssertionError("sources, or a conversion, without an initial guess")
+
+
+def test_the_default_steps_of_fit_island(finder):
+    """An island is guessed and converted as its arrays are"""
+    island_data = islands_of(finder)[0]
+    island_data.doislandflux = True
+    island = make(finder, island_data)
+    if island_fit.guess_island(island, finder.wcshelper) != guess(finder, island):
+        raise AssertionError("guess_island is not the initial guess of the island")
+    fit = fitted(finder, island)
+    sources = island_fit.island_sources(
+        island, fit.result, fit.model, 0, finder.wcshelper
+    )
+    if [type(s) for s in sources] != [
+        island_fit.ComponentSource,
+        island_fit.IslandSource,
+    ]:
+        raise AssertionError("not one component and its island")
+    if sources[1].components != 1 or sources[0].island != island.number:
+        raise AssertionError("the island does not have its component")

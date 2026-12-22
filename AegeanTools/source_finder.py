@@ -1089,19 +1089,31 @@ class SourceFinder:
         if island is None:
             return []
 
-        sources = fit_island(island, self.wcshelper, self.docov, self.dobias)
-
-        # an island without components is not blanked
-        if self.blank and sources:
-            _blank_island(
-                self.img,
+        # The initial guess and the conversion to sources are methods, which a
+        # subclass can replace, so they are the ones that are used
+        def guess(island, wcshelper):
+            return self.estimate_lmfit_parinfo(
                 island.data,
                 island.rms,
+                island.curvature,
+                island.innerclip,
                 island.outerclip,
-                island.xmin,
-                island.ymin,
+                offsets=[island.xmin, island.ymin],
+                max_summits=island.max_summits,
             )
-        return sources
+
+        def convert(island, result, model, is_flag, wcshelper):
+            # this blanks the island in the image too, if that was asked for
+            return self.result_to_components(result, model, island_data, is_flag)
+
+        return fit_island(
+            island,
+            self.wcshelper,
+            self.docov,
+            self.dobias,
+            guess=guess,
+            convert=convert,
+        )
 
     def find_sources_in_image(
         self,
