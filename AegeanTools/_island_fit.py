@@ -636,8 +636,7 @@ def to_components(
       The fitting results.
 
     model : lmfit.Parameters
-      The model that was fit. The position of each component is changed
-      from that within the box of the island to that within the image.
+      The model that was fit. It is not changed.
 
     isle_num : int
       The number of the island.
@@ -691,11 +690,6 @@ def to_components(
         # (pyfits->fits conversion = luck)
         x_pix = xo + xmin + 1
         y_pix = yo + ymin + 1
-        # update the source xo/yo so the error calculations can be done
-        # correctly.  Note that you have to update the max or the value
-        # you set will be clipped at the max allowed value
-        model[prefix + "xo"].set(value=x_pix, max=np.inf)
-        model[prefix + "yo"].set(value=y_pix, max=np.inf)
         # ------ extract source parameters ------
 
         # fluxes
@@ -742,7 +736,19 @@ def to_components(
         source.int_flux /= wcshelper.get_beamarea_pix(source.ra, source.dec)
 
         # Calculate errors for params that were fit (as well as int_flux)
-        errors(source, model, wcshelper)
+        # The uncertainties need the position in the image and not in the box
+        # of the island, so the model has it while they are calculated, and its
+        # own again afterwards: the fit can then be converted more than once.
+        # The limit goes with the value, which is otherwise clipped to it
+        x_model, y_model = model[prefix + "xo"], model[prefix + "yo"]
+        in_box = (x_model.value, x_model.max, y_model.value, y_model.max)
+        x_model.set(value=x_pix, max=np.inf)
+        y_model.set(value=y_pix, max=np.inf)
+        try:
+            errors(source, model, wcshelper)
+        finally:
+            x_model.set(value=in_box[0], max=in_box[1])
+            y_model.set(value=in_box[2], max=in_box[3])
 
         # force a>=b, after calculating their errors so that those are swapped too
         fix_shape(source)
