@@ -152,3 +152,57 @@ def test_no_island_without_a_beam(finder, monkeypatch):
     )
     if make(finder, island_data) is not None:
         raise AssertionError("an island was made where there is no beam")
+
+
+def guess(sfinder, island):
+    """The model that the fit of an island starts from"""
+    return sfinder.estimate_lmfit_parinfo(
+        island.data,
+        island.rms,
+        island.curvature,
+        island.innerclip,
+        island.outerclip,
+        offsets=[island.xmin, island.ymin],
+        max_summits=island.max_summits,
+    )
+
+
+@pytest.mark.parametrize("docov", [True, False])
+def test_fit_pixels(finder, docov):
+    """The fit is the one that the source finder reports"""
+    finder.docov = docov
+    for island_data in islands_of(finder):
+        island = make(finder, island_data)
+        noise = np.nanmax(island.rms)
+        fit = island_fit.fit_pixels(
+            island.data, guess(finder, island), island.pixbeam, noise, docov
+        )
+        if not (fit.result.success and fit.result.errorbars):
+            raise AssertionError("the fit failed")
+        (source,) = finder._fit_island(island_data)
+        if fit.model["c0_amp"].value != source.peak_flux:
+            raise AssertionError("the peak is not the one of the source finder")
+        if fit.model["c0_amp"].stderr != source.err_peak_flux:
+            raise AssertionError("the uncertainty is not the one of the source finder")
+        # the simulated source has a peak of 60 times the noise
+        if abs(source.peak_flux - 60) > 5 * source.err_peak_flux:
+            raise AssertionError(f"a peak of {source.peak_flux}")
+
+
+def test_fit_pixels_with_and_without_the_covariance(finder):
+    """The correlation of the noise changes the fit and its uncertainties"""
+    island = make(finder, islands_of(finder)[0])
+    noise = np.nanmax(island.rms)
+    fits = [
+        island_fit.fit_pixels(
+            island.data, guess(finder, island), island.pixbeam, noise, docov
+        )
+        for docov in (True, False)
+    ]
+    for name in ("c0_amp", "c0_xo", "c0_sx"):
+        with_cov, without = (fit.model[name] for fit in fits)
+        if with_cov.value == without.value or with_cov.stderr <= without.stderr:
+            raise AssertionError(
+                f"{name}: {with_cov.value} +- {with_cov.stderr} with the covariance, "
+                f"{without.value} +- {without.stderr} without"
+            )

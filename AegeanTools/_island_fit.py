@@ -12,15 +12,26 @@ lmfit.Parameters object: the signatures of these functions will change.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
+import lmfit
 import numpy as np
 from numpy.typing import NDArray
 from scipy.ndimage import maximum_filter, minimum_filter
 
+from .fitting import Bmatrix, Cmatrix, covar_errors, do_lmfit
 from .logging import logger
-from .models import IslandFittingData
+from .models import DummyLM, IslandFittingData
 from .wcs_helpers import Beam, WCSHelper
+
+# between the FWHM of a gaussian and its sigma, which the fit works with
+CC2FHWM = 2 * math.sqrt(2 * math.log(2))
+FWHM2CC = 1 / CC2FHWM
+
+# The noise is taken to be correlated between pixels as a gaussian that is
+# this much narrower than the beam
+NOISE_CORRELATION = 1 / np.sqrt(2)
 
 
 @dataclass(frozen=True, eq=False)
@@ -52,6 +63,16 @@ class Island:
     max_summits: int | None
     # measure the island as a whole too
     doislandflux: bool
+
+
+@dataclass(frozen=True, eq=False)
+class PixelFit:
+    """The fit of a model to the pixels of an island"""
+
+    # what lmfit returns, or a DummyLM when nothing was fitted
+    result: lmfit.minimizer.MinimizerResult | DummyLM
+    # the parameters of the fit, with their uncertainties
+    model: lmfit.Parameters
 
 
 def curvature(
@@ -144,3 +165,49 @@ def make_island(
         max_summits=max_summits,
         doislandflux=island_data.doislandflux,
     )
+
+
+def fit_pixels(
+    data: NDArray[np.floating],
+    params: lmfit.Parameters,
+    pixbeam: Beam,
+    noise: float,
+    docov: bool,
+) -> PixelFit:
+    """
+    Fit a model to the pixels of an island, and estimate the uncertainties of
+    its parameters.
+
+    Parameters
+    ----------
+    data : 2d-array
+        The pixels of the island, and blank for those that are not fitted.
+
+    params : :class:`lmfit.Parameters`
+        The model, with the values to start from and their limits.
+
+    pixbeam : :class:`AegeanTools.wcs_helpers.Beam`
+        The beam in pixels, which gives the correlation of the noise.
+
+    noise : float
+        The noise of the island, for the uncertainties.
+
+    docov : bool
+        Take the correlation of the noise between pixels into account.
+    """
+    if docov:
+        mx, my = np.where(np.isfinite(data))
+        C = Cmatrix(
+            mx,
+            my,
+            pixbeam.a * FWHM2CC * NOISE_CORRELATION,
+            pixbeam.b * FWHM2CC * NOISE_CORRELATION,
+            pixbeam.pa,
+        )
+        B = Bmatrix(C)
+    else:
+        C = B = None
+    result, _ = do_lmfit(data, params, B=B)
+    # the uncertainties, for which the fit has to know the noise
+    model = covar_errors(result.params, data, errs=noise, B=B, C=C)
+    return PixelFit(result=result, model=model)

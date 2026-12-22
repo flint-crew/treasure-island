@@ -17,18 +17,20 @@ from scipy.special import erf
 from tqdm import tqdm
 
 from . import __version__, cluster, flags
-from ._island_fit import make_island
+from ._island_fit import (
+    CC2FHWM,
+    FWHM2CC,
+    fit_pixels,
+    make_island,
+)
+from ._island_fit import NOISE_CORRELATION as _NOISE_CORRELATION
 from .angle_tools import bear, dec2dms, dec2hms, gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list
 from .exceptions import AegeanError, AegeanNaNModelError
 from .fits_tools import load_image_band, write_fits
 from .fitting import (
-    Bmatrix,
-    Cmatrix,
     bias_correct,
-    covar_errors,
-    do_lmfit,
     elliptical_gaussian,
     errors,
     ntwodgaussian_lmfit,
@@ -51,10 +53,6 @@ __author__ = "Paul Hancock"
 
 header = """#Aegean version {0}
 # on dataset: {1}"""
-
-# constants
-CC2FHWM = 2 * math.sqrt(2 * math.log(2))
-FWHM2CC = 1 / CC2FHWM
 
 
 def find_islands(
@@ -1502,21 +1500,9 @@ class SourceFinder:
                         )
                     else:
                         logger.critical("Cannot determine pixel beam")
-                fac = 1 / np.sqrt(2)
-                if self.docov:
-                    C = Cmatrix(
-                        mx,
-                        my,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
-                        pixbeam.pa,
-                    )
-                    B = Bmatrix(C)
-                else:
-                    C = B = None
                 errs = np.nanmax(rmsimg[int(xmin) : int(xmax), int(ymin) : int(ymax)])
-                result, _ = do_lmfit(idata, params, B=B)
-                model = covar_errors(result.params, idata, errs=errs, B=B, C=C)
+                fit = fit_pixels(idata, params, pixbeam, errs, self.docov)
+                result, model = fit.result, fit.model
 
             # convert the results to a source object
             offsets = (xmin, xmax, ymin, ymax)
@@ -1635,31 +1621,17 @@ class SourceFinder:
                 model = params
                 is_flag |= flags.NOTFIT
             else:
-                # Model is the fitted parameters
-                fac = 1 / np.sqrt(2)
-                if self.docov:
-                    C = Cmatrix(
-                        mx,
-                        my,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
-                        pixbeam.pa,
-                    )
-                    B = Bmatrix(C)
-                else:
-                    C = B = None
                 logger.debug(
                     f"C({len(mx)},{len(my)},{pixbeam.a * FWHM2CC},{pixbeam.b * FWHM2CC},{pixbeam.pa})"
                 )
                 errs = np.nanmax(rms)
                 logger.debug("Initial params")
                 logger.debug(params.pretty_repr(oneline=False))
-                # params.pretty_print(columns=['value','min','max', 'vary'])
-                result, _ = do_lmfit(idata, params, B=B)
+                # Model is the fitted parameters, with their uncertainties
+                fit = fit_pixels(idata, params, pixbeam, errs, self.docov)
+                result, model = fit.result, fit.model
                 if not result.errorbars:
                     is_flag |= flags.FITERR
-                # get the real (sky) parameter errors
-                model = covar_errors(result.params, idata, errs=errs, B=B, C=C)
 
                 if self.dobias and self.docov:
                     x, y = np.indices(idata.shape)
@@ -1669,8 +1641,8 @@ class SourceFinder:
                         1,
                         0,
                         0,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
+                        pixbeam.a * FWHM2CC * _NOISE_CORRELATION,
+                        pixbeam.b * FWHM2CC * _NOISE_CORRELATION,
                         pixbeam.pa,
                     )
                     bias_correct(model, idata, acf=acf * errs**2)
