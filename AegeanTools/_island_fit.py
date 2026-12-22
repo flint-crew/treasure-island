@@ -735,20 +735,10 @@ def to_components(
         # scale Jy/beam -> Jy using the area of the beam
         source.int_flux /= wcshelper.get_beamarea_pix(source.ra, source.dec)
 
-        # Calculate errors for params that were fit (as well as int_flux)
-        # The uncertainties need the position in the image and not in the box
-        # of the island, so the model has it while they are calculated, and its
-        # own again afterwards: the fit can then be converted more than once.
-        # The limit goes with the value, which is otherwise clipped to it
-        x_model, y_model = model[prefix + "xo"], model[prefix + "yo"]
-        in_box = (x_model.value, x_model.max, y_model.value, y_model.max)
-        x_model.set(value=x_pix, max=np.inf)
-        y_model.set(value=y_pix, max=np.inf)
-        try:
-            errors(source, model, wcshelper)
-        finally:
-            x_model.set(value=in_box[0], max=in_box[1])
-            y_model.set(value=in_box[2], max=in_box[3])
+        # Calculate errors for params that were fit (as well as int_flux).
+        # They need the position in the image, and the model has that in the
+        # box of the island
+        errors(source, model, wcshelper, pixel=(x_pix, y_pix))
 
         # force a>=b, after calculating their errors so that those are swapped too
         fix_shape(source)

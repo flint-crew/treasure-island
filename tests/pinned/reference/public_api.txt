@@ -152,7 +152,7 @@ AegeanTools.fitting.elliptical_gaussian (x, y, amp, xo, yo, sx, sy, theta)
 AegeanTools.fitting.elliptical_gaussian_with_alpha (x, y, v, amp, xo, yo, vo, sx, sy, theta, alpha, beta=)
 AegeanTools.fitting.emp_hessian (pars, x, y)
 AegeanTools.fitting.emp_jacobian (pars, x, y)
-AegeanTools.fitting.errors (source, model, wcshelper)
+AegeanTools.fitting.errors (source, model, wcshelper, pixel=)
 AegeanTools.fitting.gcd [from AegeanTools.angle_tools]
 AegeanTools.fitting.hessian (pars, x, y)
 AegeanTools.fitting.jacobian (pars, x, y)

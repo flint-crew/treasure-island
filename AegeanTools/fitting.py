@@ -882,7 +882,7 @@ def bias_correct(params, data, acf=None):
     return
 
 
-def errors(source, model, wcshelper):
+def errors(source, model, wcshelper, pixel=None):
     """
     Convert pixel based errors into sky coord errors
 
@@ -893,10 +893,16 @@ def errors(source, model, wcshelper):
         sx/sy of the model, even if a<b.
 
     model : lmfit.Parameters
-        The model which was fit.
+        The model which was fit. It is not changed.
 
     wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
         WCS information.
+
+    pixel : (float, float)
+        The position of the source in the image, in pixels that are counted
+        from 1. To be given when the position of the model is not that in the
+        image, as for a model that was fitted in the box of an island. If it is
+        not given, the position of the model is used.
 
     Returns
     -------
@@ -914,7 +920,10 @@ def errors(source, model, wcshelper):
     # copy the errors from the model
     prefix = f"c{source.source}_"
     err_amp = model[prefix + "amp"].stderr
-    xo, yo = model[prefix + "xo"].value, model[prefix + "yo"].value
+    if pixel is None:
+        xo, yo = model[prefix + "xo"].value, model[prefix + "yo"].value
+    else:
+        xo, yo = pixel
     err_xo = model[prefix + "xo"].stderr
     err_yo = model[prefix + "yo"].stderr
 
