@@ -53,7 +53,8 @@ NOISE_CORRELATION = 1 / np.sqrt(2)
 @dataclass(frozen=True, eq=False)
 class Island:
     """
-    One island of an image, with what is needed to fit it.
+    One island of an image: what the image and its maps hold of it. How it is
+    to be fitted is not here, but in :class:`FitOptions`.
 
     The arrays are the box of the island: rows xmin to xmax and columns ymin
     to ymax of the image, where xmax and ymax are not included.
@@ -72,13 +73,26 @@ class Island:
     ymax: int
     # the beam in pixels, at the centre of the box
     pixbeam: Beam
+
+
+@dataclass(frozen=True)
+class FitOptions:
+    """
+    How the islands of an image are fitted. It is the same for every island of
+    a run, where an :class:`Island` is what the image holds of one of them.
+    """
+
     # the seed and the flood clip, in units of the noise
     innerclip: float
     outerclip: float
-    # no more than this many components are fitted, if it is not None
-    max_summits: int | None
-    # measure the island as a whole too
-    doislandflux: bool
+    # no more than this many components of an island are fitted, if not None
+    max_summits: int | None = None
+    # take the correlation of the noise between pixels into account
+    docov: bool = True
+    # correct the fit for the bias that this correlation gives
+    dobias: bool = False
+    # measure each island as a whole too
+    doislandflux: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -219,7 +233,6 @@ def make_island(
     wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
         For the beam at the island.
     """
-    innerclip, outerclip, max_summits = island_data.scalars
     xmin, xmax, ymin, ymax = island_data.offsets
 
     logger.debug(f"xmin xmax ymin ymax {xmin} {xmax} {ymin} {ymax}")
@@ -253,16 +266,13 @@ def make_island(
         ymin=ymin,
         ymax=ymax,
         pixbeam=Beam(a, b, pa),
-        innerclip=innerclip,
-        outerclip=outerclip,
-        max_summits=max_summits,
-        doislandflux=island_data.doislandflux,
     )
 
 
 def fit_pixels(
     data: NDArray[np.floating],
     params: lmfit.Parameters,
+    *,
     pixbeam: Beam,
     noise: float,
     docov: bool,
@@ -307,12 +317,13 @@ def fit_pixels(
 
 
 def initial_parameters(
+    *,
     data: NDArray[np.floating],
     rmsimg: NDArray[np.floating],
     curve: NDArray[np.int8],
     innerclip: float,
     outerclip: float | None,
-    offsets: Sequence[int],
+    origin: tuple[int, int],
     max_summits: int | None,
     wcshelper: WCSHelper,
 ) -> lmfit.Parameters | None:
@@ -334,7 +345,7 @@ def initial_parameters(
     innerclip, outerclip : float
       Inner and outer level for clipping (sigmas).
 
-    offsets : (int, int)
+    origin : (int, int)
       The (x,y) offset of data within it's parent image
 
     max_summits : int
@@ -484,7 +495,7 @@ def initial_parameters(
         if debug_on:
             logger.debug(f"a_min {amp_min}, a_max {amp_max}")
 
-        a, b, pa = wcshelper.get_psf_pix2pix(yo + offsets[0], xo + offsets[1])
+        a, b, pa = wcshelper.get_psf_pix2pix(yo + origin[0], xo + origin[1])
         if not (np.all(np.isfinite((a, b, pa)))):
             logger.debug(" Summit has invalid WCS/Beam - Skipping.")
             continue
@@ -617,6 +628,7 @@ def pa_limit(pa: float) -> float:
 
 
 def to_components(
+    *,
     result: lmfit.minimizer.MinimizerResult | DummyLM,
     model: lmfit.Parameters,
     isle_num: int,
@@ -763,6 +775,7 @@ def to_components(
 
 
 def blank_island(
+    *,
     image: NDArray[np.floating],
     idata: NDArray[np.floating],
     rms: NDArray[np.floating],
@@ -794,10 +807,11 @@ def blank_island(
 
 
 def to_island_source(
+    *,
     idata: NDArray[np.floating],
     isle_num: int,
     components: int,
-    offsets: Sequence[int],
+    box: tuple[int, int, int, int],
     outerclip: float,
     bkg: NDArray[np.floating],
     rms: NDArray[np.floating],
@@ -817,7 +831,7 @@ def to_island_source(
     components : int
       The number of components that were found in the island.
 
-    offsets : (xmin, xmax, ymin, ymax)
+    box : (xmin, xmax, ymin, ymax)
       The box of the island in the image.
 
     outerclip : float
@@ -829,7 +843,7 @@ def to_island_source(
     wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
       For the sky coordinates and the beam.
     """
-    xmin, xmax, ymin, ymax = offsets
+    xmin, xmax, ymin, ymax = box
     logger.debug(f"Integrated flux for island {isle_num}")
     kappa_sigma = np.where(abs(idata) - outerclip * rms > 0, idata, np.nan)
     logger.debug(f"- island shape is {kappa_sigma.shape}")
@@ -930,20 +944,22 @@ def to_island_source(
     return source
 
 
-def guess_island(island: Island, wcshelper: WCSHelper) -> lmfit.Parameters | None:
+def guess_island(
+    island: Island, options: FitOptions, wcshelper: WCSHelper
+) -> lmfit.Parameters | None:
     """
     The initial guess of the components of an island, from its summits: see
     :func:`initial_parameters`. None if the island has no summit.
     """
     return initial_parameters(
-        island.data,
-        island.rms,
-        island.curvature,
-        island.innerclip,
-        island.outerclip,
-        [island.xmin, island.ymin],
-        island.max_summits,
-        wcshelper,
+        data=island.data,
+        rmsimg=island.rms,
+        curve=island.curvature,
+        innerclip=options.innerclip,
+        outerclip=options.outerclip,
+        origin=(island.xmin, island.ymin),
+        max_summits=options.max_summits,
+        wcshelper=wcshelper,
     )
 
 
@@ -952,12 +968,13 @@ def island_sources(
     result: lmfit.minimizer.MinimizerResult | DummyLM,
     model: lmfit.Parameters,
     is_flag: int,
+    options: FitOptions,
     wcshelper: WCSHelper,
 ) -> list[ComponentSource | IslandSource]:
     """
     The sources of a fitted island: its components, from
     :func:`to_components`, and the island itself, from
-    :func:`to_island_source`, if it has doislandflux.
+    :func:`to_island_source`, if the options have doislandflux.
 
     Parameters
     ----------
@@ -973,33 +990,36 @@ def island_sources(
     is_flag : int
       Flags to add to the components.
 
+    options : :class:`FitOptions`
+      Whether the island is measured, and its flood clip.
+
     wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
       For the sky coordinates and the beam.
     """
     components = to_components(
-        result,
-        model,
-        island.number,
-        island.xmin,
-        island.ymin,
-        is_flag,
-        island.bkg,
-        island.rms,
-        wcshelper,
+        result=result,
+        model=model,
+        isle_num=island.number,
+        xmin=island.xmin,
+        ymin=island.ymin,
+        is_flag=is_flag,
+        bkg=island.bkg,
+        rms=island.rms,
+        wcshelper=wcshelper,
     )
     sources: list[ComponentSource | IslandSource] = [*components]
-    if island.doislandflux:
+    if options.doislandflux:
         sources.append(
             to_island_source(
-                island.data,
-                island.number,
+                idata=island.data,
+                isle_num=island.number,
                 # an island without components is said to have one
-                max(len(components), 1),
-                (island.xmin, island.xmax, island.ymin, island.ymax),
-                island.outerclip,
-                island.bkg,
-                island.rms,
-                wcshelper,
+                components=max(len(components), 1),
+                box=(island.xmin, island.xmax, island.ymin, island.ymax),
+                outerclip=options.outerclip,
+                bkg=island.bkg,
+                rms=island.rms,
+                wcshelper=wcshelper,
             )
         )
     return sources
@@ -1008,14 +1028,16 @@ def island_sources(
 # The two steps of fit_island that can be replaced, which it takes as arguments.
 # The initial guess gives the model of an island, or None if it has nothing to
 # fit. The conversion takes the island, the result of the fit, the fitted
-# model and the flags to add, and gives the sources.
-InitialGuess = Callable[[Island, WCSHelper], lmfit.Parameters | None]
+# model and the flags to add, and gives the sources. Both get the options and
+# the WCS helper as well.
+InitialGuess = Callable[[Island, FitOptions, WCSHelper], lmfit.Parameters | None]
 Conversion = Callable[
     [
         Island,
         lmfit.minimizer.MinimizerResult | DummyLM,
         lmfit.Parameters,
         int,
+        FitOptions,
         WCSHelper,
     ],
     list[ComponentSource | IslandSource],
@@ -1024,9 +1046,8 @@ Conversion = Callable[
 
 def fit_island(
     island: Island,
+    options: FitOptions,
     wcshelper: WCSHelper,
-    docov: bool,
-    dobias: bool = False,
     guess: InitialGuess = guess_island,
     convert: Conversion = island_sources,
 ) -> list[ComponentSource | IslandSource]:
@@ -1039,14 +1060,11 @@ def fit_island(
     island : :class:`Island`
       The island to fit.
 
+    options : :class:`FitOptions`
+      How to fit it.
+
     wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
       For the beam and the sky coordinates.
-
-    docov : bool
-      Take the correlation of the noise between pixels into account.
-
-    dobias : bool
-      Correct the fit for the bias that this correlation gives.
 
     guess : function
       The initial guess: the model of an island, with the values to start
@@ -1060,8 +1078,8 @@ def fit_island(
     Returns
     -------
     sources : list
-      The components of the island, and the island itself if it has
-      doislandflux. Empty if no component was found.
+      The components of the island, and the island itself if the options
+      have doislandflux. Empty if no component was found.
     """
     idata, rms, pixbeam = island.data, island.rms, island.pixbeam
     is_flag = 0
@@ -1069,7 +1087,7 @@ def fit_island(
     logger.debug("=====")
     logger.debug(f"Island ({island.number})")
 
-    params = guess(island, wcshelper)
+    params = guess(island, options, wcshelper)
     guessed_params = [params]
 
     # POC here which allows for multiple guesses to  be made
@@ -1120,12 +1138,14 @@ def fit_island(
             logger.debug("Initial params")
             logger.debug(params.pretty_repr(oneline=False))
             # Model is the fitted parameters, with their uncertainties
-            fit = fit_pixels(idata, params, pixbeam, errs, docov)
+            fit = fit_pixels(
+                idata, params, pixbeam=pixbeam, noise=errs, docov=options.docov
+            )
             result, model = fit.result, fit.model
             if not fit.result.errorbars:
                 is_flag |= flags.FITERR
 
-            if dobias and docov:
+            if options.dobias and options.docov:
                 x, y = np.indices(idata.shape)
                 acf = elliptical_gaussian(
                     x,
@@ -1146,7 +1166,7 @@ def fit_island(
         logger.debug(model.pretty_repr(oneline=False))
 
         # convert the fitting results to a list of sources [and islands]
-        sources = convert(island, result, model, is_flag, wcshelper)
+        sources = convert(island, result, model, is_flag, options, wcshelper)
         guessed_sources.append((float(np.std(result.residual)), sources))
 
     # choose the sources of the guess with the least residual, and the first
