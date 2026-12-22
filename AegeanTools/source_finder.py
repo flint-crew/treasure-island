@@ -18,6 +18,7 @@ from . import __version__, cluster, flags
 from ._island_fit import CC2FHWM as CC2FHWM
 from ._island_fit import (
     FWHM2CC,
+    fit_island,
     fit_pixels,
     flood,
     initial_parameters,
@@ -25,7 +26,6 @@ from ._island_fit import (
     to_components,
     to_island_source,
 )
-from ._island_fit import NOISE_CORRELATION as _NOISE_CORRELATION
 from ._island_fit import blank_island as _blank_island
 from ._island_fit import fix_shape as _fix_shape
 from ._island_fit import pa_limit as _pa_limit
@@ -34,8 +34,6 @@ from .catalogs import load_table, table_to_source_list
 from .exceptions import AegeanError, AegeanNaNModelError
 from .fits_tools import load_image_band, write_fits
 from .fitting import (
-    bias_correct,
-    elliptical_gaussian,
     ntwodgaussian_lmfit,
 )
 from .logging import logger, logging
@@ -1091,116 +1089,19 @@ class SourceFinder:
         if island is None:
             return []
 
-        isle_num = island.number
-        idata = island.data
-        rms = island.rms
-        icurve = island.curvature
-        pixbeam = island.pixbeam
-        innerclip, outerclip = island.innerclip, island.outerclip
-        max_summits = island.max_summits
-        xmin, ymin = island.xmin, island.ymin
-        is_flag = 0
+        sources = fit_island(island, self.wcshelper, self.docov, self.dobias)
 
-        logger.debug("=====")
-        logger.debug(f"Island ({isle_num})")
-
-        params = self.estimate_lmfit_parinfo(
-            idata,
-            rms,
-            icurve,
-            innerclip,
-            outerclip,
-            offsets=[xmin, ymin],
-            max_summits=max_summits,
-        )
-        guessed_params = [params]
-
-        # POC here which allows for multiple guesses to  be made
-        # # create another guess which is just one less component
-        # n_components = 0
-        # if params is not None:
-        #     n_components = params["components"].value
-        # if n_components > 1:
-        #     less_params = copy.deepcopy(params)
-        #     prefix = f"c{n_components-1}_"
-        #     # delete the last component
-        #     for k in list(less_params.keys()):
-        #         if prefix in k:
-        #             del less_params[k]
-        #     less_params["components"].value = n_components - 1
-        #     guessed_params.append(less_params)
-
-        guessed_sources = []
-        for params in reversed(guessed_params):
-            # islands at the edge of a region of nans
-            # result in no components
-            if params is None or params["components"].value < 1:
-                continue
-
-            logger.debug(f"Rms is {np.shape(rms)}")
-            logger.debug(f"Isle is {np.shape(idata)}")
-            logger.debug(f" of which {sum(np.isnan(idata).ravel() * 1)} are masked")
-
-            # Check that there is enough data to do the fit
-            mx, my = np.where(np.isfinite(idata))
-            non_blank_pix = len(mx)
-            free_vars = len([1 for a in params.keys() if params[a].vary])
-            if non_blank_pix < free_vars or free_vars == 0:
-                logger.debug(
-                    f"Island {isle_num} doesn't have enough pixels to fit the given model"
-                )
-                logger.debug(f"non_blank_pix {non_blank_pix}, free_vars {free_vars}")
-                result = DummyLM()
-                model = params
-                is_flag |= flags.NOTFIT
-            else:
-                logger.debug(
-                    f"C({len(mx)},{len(my)},{pixbeam.a * FWHM2CC},{pixbeam.b * FWHM2CC},{pixbeam.pa})"
-                )
-                errs = np.nanmax(rms)
-                logger.debug("Initial params")
-                logger.debug(params.pretty_repr(oneline=False))
-                # Model is the fitted parameters, with their uncertainties
-                fit = fit_pixels(idata, params, pixbeam, errs, self.docov)
-                result, model = fit.result, fit.model
-                if not result.errorbars:
-                    is_flag |= flags.FITERR
-
-                if self.dobias and self.docov:
-                    x, y = np.indices(idata.shape)
-                    acf = elliptical_gaussian(
-                        x,
-                        y,
-                        1,
-                        0,
-                        0,
-                        pixbeam.a * FWHM2CC * _NOISE_CORRELATION,
-                        pixbeam.b * FWHM2CC * _NOISE_CORRELATION,
-                        pixbeam.pa,
-                    )
-                    bias_correct(model, idata, acf=acf * errs**2)
-
-                if not result.success:
-                    is_flag |= flags.FITERR
-
-            logger.debug("Final params")
-            logger.debug(model.pretty_repr(oneline=False))
-
-            # convert the fitting results to a list of sources [and islands]
-            sources = self.result_to_components(result, model, island_data, is_flag)
-            guessed_sources.append(sources)
-
-        best_sources = []
-        if len(guessed_sources) > 0:
-            # choose the best sources
-            best_sources = guessed_sources[0]
-            best_measure = guessed_sources[0][0].residual_std
-            for g in guessed_sources:
-                if g[0].residual_std < best_measure:
-                    best_sources = g
-                    best_measure = g[0].residual_std
-
-        return best_sources
+        # an island without components is not blanked
+        if self.blank and sources:
+            _blank_island(
+                self.img,
+                island.data,
+                island.rms,
+                island.outerclip,
+                island.xmin,
+                island.ymin,
+            )
+        return sources
 
     def find_sources_in_image(
         self,

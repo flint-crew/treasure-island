@@ -421,3 +421,61 @@ def test_the_limits_of_shape_and_angle():
         0.0,
     ]:
         raise AssertionError("the position angle is not in (-90, 90]")
+
+
+def test_fit_island(finder):
+    """The whole chain gives the sources that the source finder reports"""
+    for island_data in islands_of(finder):
+        island_data.doislandflux = True
+        island = make(finder, island_data)
+        sources = island_fit.fit_island(island, finder.wcshelper, finder.docov)
+        expected = finder._fit_island(island_data)
+        if [type(s) for s in sources] != [
+            island_fit.ComponentSource,
+            island_fit.IslandSource,
+        ]:
+            raise AssertionError("not one component and its island")
+        for source, other in zip(sources, expected):
+            for name in source.names:
+                a, b = getattr(source, name), getattr(other, name)
+                if name != "uuid" and a != b and not (np.isnan(a) and np.isnan(b)):
+                    raise AssertionError(f"{name} is not that of the source finder")
+
+
+def test_fit_island_without_a_summit(finder):
+    """An island in which no component is found gives no sources"""
+    island = make(finder, islands_of(finder)[0])
+    flat = dataclasses.replace(
+        island, curvature=np.zeros_like(island.curvature), doislandflux=True
+    )
+    if island_fit.fit_island(flat, finder.wcshelper, True) != []:
+        raise AssertionError("sources for an island without a summit")
+
+
+@pytest.mark.parametrize(
+    "pixels, expected", [(5, flags.FIXED2PSF), (3, flags.FIXED2PSF | flags.FITERRSMALL)]
+)
+def test_fit_island_with_few_pixels(finder, pixels, expected):
+    """A small island gets the shape of the beam, and flags that say so"""
+    island = make(finder, islands_of(finder)[0])
+    peak = np.unravel_index(np.nanargmax(island.data), island.data.shape)
+    data = np.full_like(island.data, np.nan)
+    # the peak and its neighbours in its row
+    columns = slice(peak[1] - pixels // 2, peak[1] + pixels // 2 + 1)
+    data[peak[0], columns] = island.data[peak[0], columns]
+    (component,) = island_fit.fit_island(
+        dataclasses.replace(island, data=data), finder.wcshelper, True
+    )
+    if component.flags & expected != expected:
+        raise AssertionError(f"flags {component.flags} for {pixels} pixels")
+    # the major axis starts 1% above the minor one, and stays there
+    if not np.allclose(
+        (component.a, component.b), (component.psf_a, component.psf_b), rtol=0.011
+    ):
+        raise AssertionError(
+            f"a shape of {component.a} x {component.b} for a beam of "
+            f"{component.psf_a} x {component.psf_b}"
+        )
+    # an uncertainty that is not known is flagged
+    if component.err_peak_flux == -1 and not component.flags & flags.FITERR:
+        raise AssertionError("no uncertainty of the peak, and no flag for it")

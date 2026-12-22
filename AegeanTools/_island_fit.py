@@ -27,7 +27,15 @@ from scipy.special import erf
 
 from . import flags
 from .angle_tools import bear, dec2dms, dec2hms, gcd
-from .fitting import Bmatrix, Cmatrix, covar_errors, do_lmfit, errors
+from .fitting import (
+    Bmatrix,
+    Cmatrix,
+    bias_correct,
+    covar_errors,
+    do_lmfit,
+    elliptical_gaussian,
+    errors,
+)
 from .logging import logger
 from .models import ComponentSource, DummyLM, IslandFittingData, IslandSource
 from .msq2 import MarchingSquares
@@ -77,8 +85,8 @@ class Island:
 class PixelFit:
     """The fit of a model to the pixels of an island"""
 
-    # what lmfit returns, or a DummyLM when nothing was fitted
-    result: lmfit.minimizer.MinimizerResult | DummyLM
+    # what lmfit returns
+    result: lmfit.minimizer.MinimizerResult
     # the parameters of the fit, with their uncertainties
     model: lmfit.Parameters
 
@@ -924,3 +932,161 @@ def to_island_source(
     # I don't know how to calculate this error so we'll set it to nan
     source.err_int_flux = np.nan
     return source
+
+
+def fit_island(
+    island: Island, wcshelper: WCSHelper, docov: bool, dobias: bool = False
+) -> list[ComponentSource | IslandSource]:
+    """
+    Find the components of an island and fit them: the initial guess, the fit
+    of the pixels, and the conversion to sources.
+
+    Parameters
+    ----------
+    island : :class:`Island`
+      The island to fit.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the beam and the sky coordinates.
+
+    docov : bool
+      Take the correlation of the noise between pixels into account.
+
+    dobias : bool
+      Correct the fit for the bias that this correlation gives.
+
+    Returns
+    -------
+    sources : list
+      The components of the island, and the island itself if it has
+      doislandflux. Empty if no component was found.
+    """
+    idata, rms, pixbeam = island.data, island.rms, island.pixbeam
+    is_flag = 0
+
+    logger.debug("=====")
+    logger.debug(f"Island ({island.number})")
+
+    params = initial_parameters(
+        idata,
+        rms,
+        island.curvature,
+        island.innerclip,
+        island.outerclip,
+        [island.xmin, island.ymin],
+        island.max_summits,
+        wcshelper,
+    )
+    guessed_params = [params]
+
+    # POC here which allows for multiple guesses to  be made
+    # # create another guess which is just one less component
+    # n_components = 0
+    # if params is not None:
+    #     n_components = params["components"].value
+    # if n_components > 1:
+    #     less_params = copy.deepcopy(params)
+    #     prefix = f"c{n_components-1}_"
+    #     # delete the last component
+    #     for k in list(less_params.keys()):
+    #         if prefix in k:
+    #             del less_params[k]
+    #     less_params["components"].value = n_components - 1
+    #     guessed_params.append(less_params)
+
+    # the sources of each guess, with the scatter of the residual of its fit
+    guessed_sources: list[tuple[float, list[ComponentSource | IslandSource]]] = []
+    for params in reversed(guessed_params):
+        # islands at the edge of a region of nans
+        # result in no components
+        if params is None or params["components"].value < 1:
+            continue
+
+        logger.debug(f"Rms is {np.shape(rms)}")
+        logger.debug(f"Isle is {np.shape(idata)}")
+        logger.debug(f" of which {sum(np.isnan(idata).ravel() * 1)} are masked")
+
+        # Check that there is enough data to do the fit
+        mx, my = np.where(np.isfinite(idata))
+        non_blank_pix = len(mx)
+        free_vars = len([1 for a in params.keys() if params[a].vary])
+        result: lmfit.minimizer.MinimizerResult | DummyLM
+        if non_blank_pix < free_vars or free_vars == 0:
+            logger.debug(
+                f"Island {island.number} doesn't have enough pixels to fit the given model"
+            )
+            logger.debug(f"non_blank_pix {non_blank_pix}, free_vars {free_vars}")
+            result = DummyLM()
+            model = params
+            is_flag |= flags.NOTFIT
+        else:
+            logger.debug(
+                f"C({len(mx)},{len(my)},{pixbeam.a * FWHM2CC},{pixbeam.b * FWHM2CC},{pixbeam.pa})"
+            )
+            errs = np.nanmax(rms)
+            logger.debug("Initial params")
+            logger.debug(params.pretty_repr(oneline=False))
+            # Model is the fitted parameters, with their uncertainties
+            fit = fit_pixels(idata, params, pixbeam, errs, docov)
+            result, model = fit.result, fit.model
+            if not fit.result.errorbars:
+                is_flag |= flags.FITERR
+
+            if dobias and docov:
+                x, y = np.indices(idata.shape)
+                acf = elliptical_gaussian(
+                    x,
+                    y,
+                    1,
+                    0,
+                    0,
+                    pixbeam.a * FWHM2CC * NOISE_CORRELATION,
+                    pixbeam.b * FWHM2CC * NOISE_CORRELATION,
+                    pixbeam.pa,
+                )
+                bias_correct(model, idata, acf=acf * errs**2)
+
+            if not fit.result.success:
+                is_flag |= flags.FITERR
+
+        logger.debug("Final params")
+        logger.debug(model.pretty_repr(oneline=False))
+
+        # convert the fitting results to a list of sources [and islands]
+        components = to_components(
+            result,
+            model,
+            island.number,
+            island.xmin,
+            island.ymin,
+            is_flag,
+            island.bkg,
+            rms,
+            wcshelper,
+        )
+        sources: list[ComponentSource | IslandSource] = [*components]
+        if island.doislandflux:
+            sources.append(
+                to_island_source(
+                    idata,
+                    island.number,
+                    len(components),
+                    (island.xmin, island.xmax, island.ymin, island.ymax),
+                    island.outerclip,
+                    island.bkg,
+                    rms,
+                    wcshelper,
+                )
+            )
+        guessed_sources.append((components[0].residual_std, sources))
+
+    # choose the sources of the guess with the least residual, and the first
+    # of them if there are several
+    best_sources: list[ComponentSource | IslandSource] = []
+    if len(guessed_sources) > 0:
+        best_measure, best_sources = guessed_sources[0]
+        for measure, sources in guessed_sources:
+            if measure < best_measure:
+                best_measure, best_sources = measure, sources
+
+    return best_sources
