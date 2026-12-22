@@ -112,7 +112,7 @@ warn_unused_ignores = true
 # Turn it on, and require annotations, one module at a time, as below.
 
 [[tool.mypy.overrides]]
-module = "AegeanTools.BANE_fft"
+module = ["AegeanTools.BANE_fft", "AegeanTools._island_fit"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

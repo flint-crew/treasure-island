@@ -17,6 +17,7 @@ from scipy.special import erf
 from tqdm import tqdm
 
 from . import __version__, cluster, flags
+from ._island_fit import make_island
 from .angle_tools import bear, dec2dms, dec2hms, gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list
@@ -1565,97 +1566,21 @@ class SourceFinder:
           The sources that were fit.
         """
 
-        # global data
-        # dcurve = self.dcurve
-        rmsimg = self.rmsimg
-
-        # island data
-        isle_num = island_data.isle_num
-        idata = island_data.i
-        innerclip, outerclip, max_summits = island_data.scalars
-        xmin, xmax, ymin, ymax = island_data.offsets
-
-        logger.debug(f"xmin xmax ymin ymax {xmin} {xmax} {ymin} {ymax}")
-
-        # get the beam parameters at the center of this island
-        midra, middec = self.wcshelper.pix2sky(
-            [0.5 * (xmax + xmin), 0.5 * (ymax + ymin)]
+        island = make_island(
+            island_data, self.img, self.bkgimg, self.rmsimg, self.wcshelper
         )
-
-        logger.debug(f"midra middex {midra} {middec}")
-
-        try:
-            self.wcshelper.get_psf_sky2pix(midra, middec)
-        except ValueError:
-            # This island has no psf or is not 'on' the sky, ignore it
-            logger.debug("Beam sky2pix failed. Island has invalid WCS/Beam - Skipping.")
+        if island is None:
             return []
 
-        del middec, midra
-
-        # the curvature needs a buffer of 1 pixel to correctly
-        # identify local min/max on the edge of the region.
-        # We need a 1 pix buffer (if available)
-        buffx = [
-            xmin - max(xmin - 1, 0),
-            min(xmax + 1, self.img.shape[0]) - xmax,
-        ]
-        buffy = [
-            ymin - max(ymin - 1, 0),
-            min(ymax + 1, self.img.shape[1]) - ymax,
-        ]
-        icurve = np.zeros(
-            shape=(
-                xmax - xmin + buffx[0] + buffx[1],
-                ymax - ymin + buffy[0] + buffy[1],
-            ),
-            dtype=np.int8,
-        )
-        # compute peaks and convert to +/-1
-        peaks = maximum_filter(
-            self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ],
-            size=3,
-        )
-        pmask = np.where(
-            peaks
-            == self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ]
-        )
-        troughs = minimum_filter(
-            self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ],
-            size=3,
-        )
-        tmask = np.where(
-            troughs
-            == self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ]
-        )
-        icurve[pmask] = -1
-        icurve[tmask] = 1
-        # icurve and idata need to be the same size so we crop
-        # icurve based on the buffers that we computed
-        icurve = icurve[
-            buffx[0] : icurve.shape[0] - buffx[1], buffy[0] : icurve.shape[1] - buffy[1]
-        ]
-        del peaks, pmask, troughs, tmask
-
-        rms = rmsimg[xmin:xmax, ymin:ymax]
-
+        isle_num = island.number
+        idata = island.data
+        rms = island.rms
+        icurve = island.curvature
+        pixbeam = island.pixbeam
+        innerclip, outerclip = island.innerclip, island.outerclip
+        max_summits = island.max_summits
+        xmin, ymin = island.xmin, island.ymin
         is_flag = 0
-        a, b, pa = self.wcshelper.get_psf_pix2pix(
-            (xmin + xmax) / 2.0, (ymin + ymax) / 2.0
-        )
-        if not np.all(np.isfinite((a, b, pa))):
-            # This island has no psf or is not 'on' the sky, ignore it
-            logger.debug("Island has invalid WCS/Beam - Skipping.")
-            return []
-        pixbeam = Beam(a, b, pa)
 
         logger.debug("=====")
         logger.debug(f"Island ({isle_num})")
