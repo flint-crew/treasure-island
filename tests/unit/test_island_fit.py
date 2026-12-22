@@ -84,6 +84,10 @@ def extrema(image, xmin, xmax, ymin, ymax):
         (5, 12, 6, 14),
         # from the first row
         (0, 6, 3, 9),
+        # from the first column
+        (3, 9, 0, 7),
+        # from the first row and the first column
+        (0, 5, 0, 6),
         # the whole image
         (0, 12, 0, 14),
     ],

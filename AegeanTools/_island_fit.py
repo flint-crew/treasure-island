@@ -103,7 +103,7 @@ def curvature(
     # a buffer of 1 pixel around the box, where the image has one
     buffx = [xmin - max(xmin - 1, 0), min(xmax + 1, image.shape[0]) - xmax]
     buffy = [ymin - max(ymin - 1, 0), min(ymax + 1, image.shape[1]) - ymax]
-    box = image[xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]]
+    box = image[xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[1]]
     icurve = np.zeros(
         shape=(
             xmax - xmin + buffx[0] + buffx[1],
