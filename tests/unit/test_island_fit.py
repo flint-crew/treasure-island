@@ -12,6 +12,7 @@ import pytest
 
 import simulate
 from AegeanTools import _island_fit as island_fit
+from AegeanTools import flags
 from AegeanTools import source_finder as sf
 from AegeanTools.models import IslandFittingData
 
@@ -299,3 +300,124 @@ def test_no_initial_parameters_without_a_summit(finder):
     )
     if params is not None:
         raise AssertionError("a model for an island without a summit")
+
+
+def fitted(sfinder, island):
+    noise = np.nanmax(island.rms)
+    return island_fit.fit_pixels(
+        island.data, guess(sfinder, island), island.pixbeam, noise, sfinder.docov
+    )
+
+
+def components_of(sfinder, island, fit):
+    return island_fit.to_components(
+        fit.result,
+        fit.model,
+        island.number,
+        island.xmin,
+        island.ymin,
+        0,
+        island.bkg,
+        island.rms,
+        sfinder.wcshelper,
+    )
+
+
+def test_to_components(finder):
+    """The components are those that the source finder reports"""
+    for island_data in islands_of(finder):
+        island = make(finder, island_data)
+        (component,) = components_of(finder, island, fitted(finder, island))
+        (expected,) = finder._fit_island(island_data)
+        for name in component.names:
+            if name == "uuid":
+                continue
+            if getattr(component, name) != getattr(expected, name):
+                raise AssertionError(f"{name} is not that of the source finder")
+        if (component.island, component.source) != (island.number, 0):
+            raise AssertionError("the component is not numbered after its island")
+        if component.local_rms != 1.0 or component.background != 0.0:
+            raise AssertionError("not the noise and the background of the maps")
+
+
+def test_to_components_adds_the_flags_that_are_given(finder):
+    island = make(finder, islands_of(finder)[0])
+    fit = fitted(finder, island)
+    (component,) = island_fit.to_components(
+        fit.result,
+        fit.model,
+        island.number,
+        island.xmin,
+        island.ymin,
+        flags.FITERR,
+        island.bkg,
+        island.rms,
+        finder.wcshelper,
+    )
+    if not component.flags & flags.FITERR:
+        raise AssertionError("the flag is not on the component")
+
+
+def test_to_island_source(finder):
+    """The island that is measured is the one that the source finder reports"""
+    for island_data in islands_of(finder):
+        island = make(finder, island_data)
+        offsets = (island.xmin, island.xmax, island.ymin, island.ymax)
+        measured = island_fit.to_island_source(
+            island.data,
+            island.number,
+            1,
+            offsets,
+            island.outerclip,
+            island.bkg,
+            island.rms,
+            finder.wcshelper,
+        )
+        island_data.doislandflux = True
+        _, expected = finder._fit_island(island_data)
+        for name in measured.names:
+            if name == "uuid":
+                continue
+            a, b = getattr(measured, name), getattr(expected, name)
+            # the uncertainty of the flux of an island is not known, and is blank
+            if a != b and not (name == "err_int_flux" and np.isnan(a) and np.isnan(b)):
+                raise AssertionError(f"{name} is not that of the source finder")
+        if measured.pixels != np.isfinite(island.data).sum():
+            raise AssertionError("not the number of pixels of the island")
+        if measured.extent != list(offsets):
+            raise AssertionError("not the box of the island")
+
+
+def test_blank_island(finder):
+    """Only the pixels of the island are blanked, and all of them"""
+    islands = [make(finder, island_data) for island_data in islands_of(finder)]
+    before = finder.img.copy()
+    island = islands[0]
+    island_fit.blank_island(
+        finder.img, island.data, island.rms, island.outerclip, island.xmin, island.ymin
+    )
+    blanked = np.isnan(finder.img) & np.isfinite(before)
+    expected = np.zeros_like(blanked)
+    expected[island.xmin : island.xmax, island.ymin : island.ymax] = np.isfinite(
+        island.data
+    )
+    if not np.array_equal(blanked, expected):
+        raise AssertionError("the blanked pixels are not those of the island")
+
+
+def test_the_limits_of_shape_and_angle():
+    component = island_fit.ComponentSource()
+    component.a, component.b, component.pa = 2.0, 5.0, 10.0
+    component.err_a, component.err_b = 0.2, 0.5
+    island_fit.fix_shape(component)
+    if (component.a, component.b, component.pa) != (5.0, 2.0, 100.0):
+        raise AssertionError("the axes are not swapped")
+    if (component.err_a, component.err_b) != (0.5, 0.2):
+        raise AssertionError("the uncertainties of the axes are not swapped")
+    if [island_fit.pa_limit(pa) for pa in (100.0, -90.0, 90.0, 0.0)] != [
+        -80.0,
+        90.0,
+        90.0,
+        0.0,
+    ]:
+        raise AssertionError("the position angle is not in (-90, 90]")

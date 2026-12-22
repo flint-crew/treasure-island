@@ -17,16 +17,20 @@ import logging
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import lmfit
 import numpy as np
 from numpy.typing import NDArray
 from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
+from scipy.special import erf
 
 from . import flags
-from .fitting import Bmatrix, Cmatrix, covar_errors, do_lmfit
+from .angle_tools import bear, dec2dms, dec2hms, gcd
+from .fitting import Bmatrix, Cmatrix, covar_errors, do_lmfit, errors
 from .logging import logger
-from .models import DummyLM, IslandFittingData
+from .models import ComponentSource, DummyLM, IslandFittingData, IslandSource
+from .msq2 import MarchingSquares
 from .wcs_helpers import Beam, WCSHelper
 
 # between the FWHM of a gaussian and its sigma, which the fit works with
@@ -578,3 +582,345 @@ def initial_parameters(
     if params["components"].value < 1:
         logger.debug(f"Considered {summits_considered} summits, accepted {i}")
     return params
+
+
+def fix_shape(source: ComponentSource) -> None:
+    """
+    Ensure that a>=b for a source, which is changed in place.
+    If a<b then swap a/b and increment pa by 90.
+    err_a/err_b are also swapped as needed.
+    """
+    if source.a < source.b:
+        source.a, source.b = source.b, source.a
+        source.err_a, source.err_b = source.err_b, source.err_a
+        source.pa += 90
+
+
+def pa_limit(pa: float) -> float:
+    """
+    Position angle is periodic with period 180 deg.
+    Constrain pa such that -90<pa<=90
+    """
+    while pa <= -90:
+        pa += 180
+    while pa > 90:
+        pa -= 180
+    return pa
+
+
+def to_components(
+    result: lmfit.minimizer.MinimizerResult | DummyLM,
+    model: lmfit.Parameters,
+    isle_num: int,
+    xmin: float,
+    ymin: float,
+    is_flag: int,
+    bkg: NDArray[np.floating],
+    rms: NDArray[np.floating],
+    wcshelper: WCSHelper,
+) -> list[ComponentSource]:
+    """
+    Convert the fit of an island into its components, in sky coordinates.
+
+    Parameters
+    ----------
+    result : lmfit.MinimizerResult
+      The fitting results.
+
+    model : lmfit.Parameters
+      The model that was fit. The position of each component is changed
+      from that within the box of the island to that within the image.
+
+    isle_num : int
+      The number of the island.
+
+    xmin, ymin : int
+      Where the box of the island starts in the image.
+
+    is_flag : int
+      Flags that should be added to the components,
+      in addition to those within the model.
+
+    bkg, rms : 2d-array
+      The background and the noise in the box of the island.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the sky coordinates and the beam.
+
+    Returns
+    -------
+    sources : list
+      The components.
+    """
+    residual = np.median(result.residual), np.std(result.residual)
+
+    sources = []
+    for j in range(int(model["components"].value)):
+        src_flags = is_flag
+        source = ComponentSource()
+        source.island = isle_num
+        source.source = j
+        logger.debug(f" component {j}")
+        prefix = f"c{j}_"
+        xo = model[prefix + "xo"].value
+        yo = model[prefix + "yo"].value
+        sx = model[prefix + "sx"].value
+        sy = model[prefix + "sy"].value
+        theta = model[prefix + "theta"].value
+        amp = model[prefix + "amp"].value
+        src_flags |= int(model[prefix + "flags"].value)
+
+        # these are goodness of fit statistics for the entire island.
+        source.residual_mean = residual[0]
+        source.residual_std = residual[1]
+        # set the flags
+        source.flags = src_flags
+
+        # #pixel pos within island +
+        # island offset within region +
+        # region offset within image +
+        # 1 for luck
+        # (pyfits->fits conversion = luck)
+        x_pix = xo + xmin + 1
+        y_pix = yo + ymin + 1
+        # update the source xo/yo so the error calculations can be done
+        # correctly.  Note that you have to update the max or the value
+        # you set will be clipped at the max allowed value
+        model[prefix + "xo"].set(value=x_pix, max=np.inf)
+        model[prefix + "yo"].set(value=y_pix, max=np.inf)
+        # ------ extract source parameters ------
+
+        # fluxes
+        # the background and the noise are those of the pixel that is
+        # nearest to the component. bkg and rms are the maps within the
+        # box of the island, so xo and yo index them, and are clamped to
+        # the edge of the box
+        y = max(min(int(round(yo)), bkg.shape[1] - 1), 0)
+        x = max(min(int(round(xo)), bkg.shape[0] - 1), 0)
+        if not (np.isfinite(bkg[x, y]) and np.isfinite(rms[x, y])):
+            # the component is on a blank pixel, at the edge of the image:
+            # use the nearest pixel of the box that is not blank
+            filled = np.argwhere(np.isfinite(bkg) & np.isfinite(rms))
+            if len(filled) > 0:
+                distance = (filled[:, 0] - xo) ** 2 + (filled[:, 1] - yo) ** 2
+                x, y = filled[np.argmin(distance)]
+        source.background = bkg[x, y]
+        source.local_rms = rms[x, y]
+        source.peak_flux = amp
+
+        # all params are in degrees
+        (
+            source.ra,
+            source.dec,
+            source.a,
+            source.b,
+            source.pa,
+        ) = wcshelper.pix2sky_ellipse((x_pix, y_pix), sx * CC2FHWM, sy * CC2FHWM, theta)
+        source.a *= 3600  # arcseconds
+        source.b *= 3600
+        # if one of these values are nan then there has been some problem
+        # with the WCS handling
+        if not all(np.isfinite((source.ra, source.dec, source.a, source.b, source.pa))):
+            src_flags |= flags.WCSERR
+        # negative degrees is valid for RA, but I don't want them.
+        if source.ra < 0:
+            source.ra += 360
+        source.ra_str = dec2hms(source.ra)
+        source.dec_str = dec2dms(source.dec)
+
+        # calculate integrated flux
+        source.int_flux = source.peak_flux * sx * sy * CC2FHWM**2 * np.pi
+        # scale Jy/beam -> Jy using the area of the beam
+        source.int_flux /= wcshelper.get_beamarea_pix(source.ra, source.dec)
+
+        # Calculate errors for params that were fit (as well as int_flux)
+        errors(source, model, wcshelper)
+
+        # force a>=b, after calculating their errors so that those are swapped too
+        fix_shape(source)
+        # limit the pa to be in (-90,90]
+        source.pa = pa_limit(source.pa)
+
+        # keep any flags that were added when calculating the errors
+        source.flags |= src_flags
+        # add psf info
+        local_beam = wcshelper.get_skybeam(source.ra, source.dec)
+        if local_beam is not None:
+            source.psf_a = local_beam.a * 3600
+            source.psf_b = local_beam.b * 3600
+            source.psf_pa = local_beam.pa
+        else:
+            source.psf_a = 0
+            source.psf_b = 0
+            source.psf_pa = 0
+        sources.append(source)
+        logger.debug(source)
+    return sources
+
+
+def blank_island(
+    image: NDArray[np.floating],
+    idata: NDArray[np.floating],
+    rms: NDArray[np.floating],
+    outerclip: float,
+    xmin: int,
+    ymin: int,
+) -> None:
+    """
+    Blank the pixels of an island in the image, which is changed in place.
+
+    Parameters
+    ----------
+    image : 2d-array
+      The image.
+
+    idata, rms : 2d-array
+      The pixels of the island and the noise, in the box of the island.
+
+    outerclip : float
+      The flood clip. Pixels of the island that are above it are blanked.
+
+    xmin, ymin : int
+      Where the box of the island starts in the image.
+    """
+    idx, idy = np.where(abs(idata) - outerclip * rms > 0)
+    idx += xmin
+    idy += ymin
+    image[idx, idy] = np.nan
+
+
+def to_island_source(
+    idata: NDArray[np.floating],
+    isle_num: int,
+    components: int,
+    offsets: Sequence[int],
+    outerclip: float,
+    bkg: NDArray[np.floating],
+    rms: NDArray[np.floating],
+    wcshelper: WCSHelper,
+) -> IslandSource:
+    """
+    Measure an island as a whole: its flux, its extent and its outline.
+
+    Parameters
+    ----------
+    idata : 2d-array
+      The pixels of the island.
+
+    isle_num : int
+      The number of the island.
+
+    components : int
+      The number of components that were found in the island.
+
+    offsets : (xmin, xmax, ymin, ymax)
+      The box of the island in the image.
+
+    outerclip : float
+      The flood clip. The pixels above it are those of the island.
+
+    bkg, rms : 2d-array
+      The background and the noise in the box of the island.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the sky coordinates and the beam.
+    """
+    xmin, xmax, ymin, ymax = offsets
+    logger.debug(f"Integrated flux for island {isle_num}")
+    kappa_sigma = np.where(abs(idata) - outerclip * rms > 0, idata, np.nan)
+    logger.debug(f"- island shape is {kappa_sigma.shape}")
+
+    source = IslandSource()
+    source.flags = 0
+    source.island = isle_num
+    source.components = components
+    source.peak_flux = np.nanmax(kappa_sigma)
+    # check for negative islands
+    if source.peak_flux < 0:
+        source.peak_flux = np.nanmin(kappa_sigma)
+    logger.debug(f"- peak flux {source.peak_flux}")
+
+    # positions and background
+    # if a component has been refit then it might have flux = np.nan
+    positions: Sequence[Any]
+    if np.isfinite(source.peak_flux):
+        positions = np.where(kappa_sigma == source.peak_flux)
+    else:
+        positions = [[kappa_sigma.shape[0] / 2], [kappa_sigma.shape[1] / 2]]
+    xy = positions[0][0] + xmin, positions[1][0] + ymin
+    radec = wcshelper.pix2sky(xy)
+    source.ra = radec[0]
+
+    # convert negative ra's to positive ones
+    if source.ra < 0:
+        source.ra += 360
+
+    source.dec = radec[1]
+    source.ra_str = dec2hms(source.ra)
+    source.dec_str = dec2dms(source.dec)
+    source.background = bkg[positions[0][0], positions[1][0]]
+    source.local_rms = rms[positions[0][0], positions[1][0]]
+    source.x_width, source.y_width = idata.shape
+    source.pixels = int(sum(np.isfinite(kappa_sigma).ravel() * 1.0))
+    source.extent = [xmin, xmax, ymin, ymax]
+
+    # TODO: investigate what happens when the sky coords are
+    #       skewed w.r.t the pixel coords
+
+    # calculate the area of the island as a fraction of the
+    # area of the bounding box
+    bl = wcshelper.pix2sky([xmax, ymin])
+    tl = wcshelper.pix2sky([xmax, ymax])
+    tr = wcshelper.pix2sky([xmin, ymax])
+    height = gcd(tl[0], tl[1], bl[0], bl[1])
+    width = gcd(tl[0], tl[1], tr[0], tr[1])
+    area = height * width
+    source.area = (
+        area * source.pixels / source.x_width / source.y_width
+    )  # area is in deg^2
+
+    # create contours around the data which was used in fitting
+    msq = MarchingSquares(kappa_sigma)
+    source.contour = [(a[0] + xmin, a[1] + ymin) for a in msq.perimeter]
+    # calculate the maximum angular size of this island,
+    # using a brute force method
+    source.max_angular_size = 0
+    for i, pos1 in enumerate(source.contour):
+        radec1 = wcshelper.pix2sky(pos1)
+        for j, pos2 in enumerate(source.contour[i:]):
+            radec2 = wcshelper.pix2sky(pos2)
+            dist = gcd(radec1[0], radec1[1], radec2[0], radec2[1])
+            if dist > source.max_angular_size:
+                source.max_angular_size = dist
+                source.pa = bear(radec1[0], radec1[1], radec2[0], radec2[1])
+                source.max_angular_size_anchors = [
+                    pos1[0],
+                    pos1[1],
+                    pos2[0],
+                    pos2[1],
+                ]
+
+    logger.debug(
+        f"- peak position {source.ra_str}, {source.dec_str} [{positions[0][0]},{positions[1][0]}]"
+    )
+
+    # integrated flux
+    beam_area_pix = wcshelper.get_beamarea_pix(source.ra, source.dec)
+    beam_area = wcshelper.get_beamarea_deg2(source.ra, source.dec)
+    isize = source.pixels  # number of non zero pixels
+    logger.debug(f"- pixels used {isize}")
+    source.int_flux = np.nansum(kappa_sigma)  # total flux Jy/beam
+    logger.debug(f"- sum of pixles {source.int_flux}")
+    source.int_flux *= 4.0 * np.log(2.0) / beam_area_pix  # total flux in Jy
+    logger.debug(f"- integrated flux {source.int_flux}")
+    eta = (
+        erf(np.sqrt(-1 * np.log(abs(source.local_rms * outerclip / source.peak_flux))))
+        ** 2
+    )
+    logger.debug(f"- eta {eta}")
+    source.eta = eta
+    source.beam_area = beam_area
+
+    # I don't know how to calculate this error so we'll set it to nan
+    source.err_int_flux = np.nan
+    return source
