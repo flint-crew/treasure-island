@@ -1,3 +1,8 @@
+### December 22 2026
+
+Aegean
+- **Priorized fitting no longer fits sources half a pixel from where they are.** The box in which a source is fitted was half a pixel off whenever its width was an odd number of pixels, which depends on the size of the source: it is for a source of the size of a beam of 5 or of 6 pixels, and is not for one of 5.3 or of 10 pixels. For such sources the positions of stages 2 and 3 were half a pixel too far along both axes, and the fluxes of stage 1, which keeps the positions, were too low: by 3.6% for a point source and a beam of 5 pixels. The box is now of whole pixels. The division that gave the half pixel dates from 2016, when Python 2 rounded it down. In the test image, whose pixels are 240 arcsec, most of the components of the three pinned priorized catalogues move by 120 to 200 arcsec or change their flux
+
 ### December 21 2026
 
 General

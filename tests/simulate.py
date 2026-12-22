@@ -393,6 +393,42 @@ def priorized_metrics(stage, seed=None):
     return metrics
 
 
+@functools.cache
+def priorized_point_metrics(stage, seed=None):
+    """
+    Priorized fitting of 144 point sources from a catalogue of their true
+    parameters, in the noise that the default mode assumes. A point source has
+    the size of the beam, as most sources of a catalogue do. The box in which
+    such a source is fitted has an odd number of pixels along each axis, and
+    that of the extended sources of priorized_metrics an even number.
+    """
+    peak = EXTENDED["peak"]
+    sim = simulate(
+        ((0.0, 0.0, peak, BEAM, BEAM, 0.0),),
+        noise="model",
+        seed=400 + stage if seed is None else seed,
+    )
+    fitted = sf.SourceFinder().priorized_fit_islands(
+        sim.filename,
+        catalogue=truth_catalogue(sim, peak, BEAM, BEAM, 0.0),
+        stage=stage,
+        rms=1.0,
+        bkg=0.0,
+        cores=1,
+        doregroup=False,
+        progress=False,
+    )
+    os.remove(sim.filename)
+    columns = ["peak_flux", "int_flux"]
+    if stage >= 2:
+        columns += ["ra", "dec"]
+    metrics = {"sources": len(fitted)}
+    # the flux of a point source is its peak
+    truth = dict(peak_flux=peak, int_flux=peak)
+    metrics.update(summarise(pulls(sim, fitted, truth, columns)))
+    return metrics
+
+
 def all_metrics():
     """
     Every metric, as a dict from its name to its value. The cases that are
@@ -412,6 +448,7 @@ def all_metrics():
             cases[f"pairs/snr {snr}/{separation} beams"] = pair_metrics(snr, separation)
     for stage in (1, 2, 3):
         cases[f"priorized/stage {stage}"] = priorized_metrics(stage)
+        cases[f"priorized points/stage {stage}"] = priorized_point_metrics(stage)
     return {
         f"{case}/{name}": value
         for case, metrics in cases.items()
