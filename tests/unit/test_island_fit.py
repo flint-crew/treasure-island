@@ -936,19 +936,10 @@ def test_the_source_finder_fits_with_its_options(field, monkeypatch, tmp_path):
         raise AssertionError(f"{len(seen)} islands were fitted with {set(seen)}")
 
 
-# What does not depend on the sky coordinates, and so is the same in whichever
-# process an island is fitted
-PIXEL_QUANTITIES = [
-    "island",
-    "source",
-    "flags",
-    "peak_flux",
-    "err_peak_flux",
-    "background",
-    "local_rms",
-    "residual_mean",
-    "residual_std",
-]
+# What says which source it is, and is the same in whichever process an island
+# is fitted. The numbers that are measured are not: on Linux a peak differs in
+# its last digits, by 5e-15 of its value, and on macOS it does not
+IDENTITY = ["island", "source", "flags", "components", "pixels", "extent"]
 
 
 @pytest.fixture(scope="module")
@@ -965,9 +956,10 @@ def all_islands(field):
 
 def check_same(sources, expected, exactly):
     """
-    The sources of each island are the expected ones: exactly, or as from a WCS
-    helper that was sent to another process, which changes the last digits of
-    the sky coordinates
+    The sources of each island are the expected ones: exactly, or as from
+    another process, where the measurements differ in their last digits. The
+    sky coordinates differ most, by up to 1e-7 of their value, as the WCS helper
+    is not exactly the same after it was sent there
     """
     if [len(s) for s in sources] != [len(s) for s in expected]:
         raise AssertionError("not the same number of sources for each island")
@@ -981,10 +973,10 @@ def check_same(sources, expected, exactly):
             # the position as text follows ra and dec
             if isinstance(a, str) and not exactly:
                 continue
-            if exactly or name in PIXEL_QUANTITIES or isinstance(a, list):
+            if exactly or name in IDENTITY:
                 same = a == b
             else:
-                same = np.isclose(a, b, rtol=1e-6, atol=0)
+                same = np.allclose(a, b, rtol=1e-6, atol=0)
             if not same:
                 raise AssertionError(f"{name} is {a} and not {b}")
 
@@ -1054,8 +1046,8 @@ def test_fit_islands_with_threads(field):
 
 def test_fit_islands_with_processes(field, processes):
     """
-    Other processes give the same sources, in the same order. What does not
-    depend on the sky coordinates is exactly the same
+    Other processes give the same sources, in the same order, with measurements
+    that agree to their last digits
     """
     islands = all_islands(field)
     wcshelper = field.finder.wcshelper

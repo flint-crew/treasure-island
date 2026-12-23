@@ -1233,8 +1233,8 @@ class SourceFinder:
             islands, and threads are of no use. On a worker of dask, which
             cannot start processes, give the executor of dask. No executor is
             made here: without one, the islands are fitted in this process,
-            one after the other. The sources are the same ones, and their sky
-            coordinates can differ in the last digits. The islands are fitted
+            one after the other. The sources are the same ones, and their
+            measurements can differ in the last digits. The islands are fitted
             here as well if a subclass overrides estimate_lmfit_parinfo or
             result_to_components, which cannot be given to an executor.
 

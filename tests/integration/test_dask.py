@@ -13,6 +13,7 @@ import multiprocessing
 import os
 import sys
 
+import numpy as np
 import pytest
 
 from AegeanTools import _island_fit as island_fit
@@ -60,6 +61,15 @@ def find(executor=None):
     ]
 
 
+def check(sources, expected):
+    """The same sources, with peaks that agree to their last digits"""
+    if [s[:4] for s in sources] != [s[:4] for s in expected]:
+        raise AssertionError("not the sources of a fit without an executor")
+    peaks, others = ([s[4] for s in found] for found in (sources, expected))
+    if not np.allclose(peaks, others, rtol=1e-9, atol=0):
+        raise AssertionError("not the peaks of a fit without an executor")
+
+
 @pytest.fixture(scope="module")
 def expected():
     sources = find()
@@ -90,14 +100,12 @@ def test_the_workers_are_daemons(client):
 
 def test_the_executor_of_dask_fits_the_islands(client, expected):
     """From the process that has the client"""
-    if find(client.get_executor()) != expected:
-        raise AssertionError("not the sources of a fit without an executor")
+    check(find(client.get_executor()), expected)
 
 
 def test_a_task_fits_the_islands_as_other_tasks(client, expected):
     """From a task on a worker, which gives its islands to the same cluster"""
-    if client.submit(find_from_inside_a_task).result() != expected:
-        raise AssertionError("not the sources of a fit without an executor")
+    check(client.submit(find_from_inside_a_task).result(), expected)
 
 
 def test_a_worker_gets_no_pool_of_processes(client, expected):
@@ -105,5 +113,4 @@ def test_a_worker_gets_no_pool_of_processes(client, expected):
     no_pool, sources = client.submit(find_with_a_pool_of_processes).result()
     if not no_pool:
         raise AssertionError("a pool of processes on a worker of dask")
-    if sources != expected:
-        raise AssertionError("not the sources of a fit without an executor")
+    check(sources, expected)

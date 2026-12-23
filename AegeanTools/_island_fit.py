@@ -1261,10 +1261,11 @@ def fit_islands(
     -------
     sources : list
       The sources of each island, in the order of the islands, as
-      :func:`fit_batch` gives them. Their pixel quantities are those of a fit
-      without an executor. Their sky quantities can differ in the last
-      digits, by up to 1e-8 of their value, as the WCS helper is not exactly
-      the same after it was sent to another process.
+      :func:`fit_batch` gives them. They are the sources of a fit without an
+      executor. From other processes their measurements can differ in the
+      last digits: the fluxes by 1e-14 of their value on Linux, and the sky
+      coordinates by up to 1e-7, as the WCS helper is not exactly the same
+      after it was sent to another process.
     """
     if batch < 1:
         raise ValueError(f"a batch of {batch} islands")
