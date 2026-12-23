@@ -87,12 +87,21 @@ def test_fitcores(monkeypatch):
 
     from AegeanTools import _island_fit
 
-    pools = []
+    pools, batches = [], []
     process_pool = _island_fit.process_pool
 
     def recording(cores):
+        """The pool of the program, which counts what it is given to do"""
+        pool = process_pool(cores)
+        submit = pool.submit
+
+        def counting(*args, **kwargs):
+            batches.append(args)
+            return submit(*args, **kwargs)
+
+        pool.submit = counting
         pools.append(cores)
-        return process_pool(cores)
+        return pool
 
     monkeypatch.setattr(_island_fit, "process_pool", recording)
     tables = {}
@@ -112,8 +121,10 @@ def test_fitcores(monkeypatch):
         tables[cores] = Table.read(f"{tempfile}_{cores}_comp.csv")
         for kind in ("comp", "isle"):
             os.remove(f"{tempfile}_{cores}_{kind}.csv")
-    if pools != [2]:
-        raise AssertionError(f"the pools that were made: {pools}")
+    if pools != [2] or len(batches) < 1:
+        raise AssertionError(
+            f"the pools that were made: {pools}, and they fitted {len(batches)} batches"
+        )
     one, two = tables[1], tables[2]
     if len(one) < 5 or len(one) != len(two):
         raise AssertionError(f"{len(one)} components with 1 process, {len(two)} with 2")

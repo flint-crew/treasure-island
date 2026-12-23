@@ -170,6 +170,16 @@ TEST_IMAGES = {
         doislandflux=True,
         nonegative=False,
     ),
+    # other options than those that a fit has if it is not told
+    "options": dict(
+        filename=FILES + "1904-66_SIN.fits",
+        rmsin=FILES + "1904-66_SIN_rms.fits",
+        bkgin=FILES + "1904-66_SIN_bkg.fits",
+        docov=False,
+        max_summits=1,
+        innerclip=6,
+        outerclip=3,
+    ),
     # a map of the psf, which is sent to the other processes
     "psf": dict(
         filename=FILES + "synthetic_test.fits",
@@ -216,6 +226,12 @@ def test_executor_on_a_test_image(name, processes):
     reference = sf.SourceFinder().find_sources_in_image(**options)
     sources = sf.SourceFinder().find_sources_in_image(**options, executor=processes)
     same_catalogue(reference, sources)
+    if name == "options":
+        # or the options would not show in the catalogue
+        usual = dict(options, docov=True, max_summits=None, innerclip=5, outerclip=4)
+        default = sf.SourceFinder().find_sources_in_image(**usual)
+        if [s.peak_flux for s in default] == [s.peak_flux for s in reference]:
+            raise AssertionError("the options make no difference to the catalogue")
 
 
 def test_executor_blanks_the_pixels_of_the_islands(processes):
