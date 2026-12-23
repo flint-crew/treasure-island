@@ -36,6 +36,9 @@ SIGMA = (
 # no measurement of the simulated sources should be this many of its
 # uncertainties from the truth
 PULL = 5
+# how the source finder fits, if it is not told otherwise
+OPTIONS = island_fit.FitOptions(innerclip=INNERCLIP, outerclip=OUTERCLIP)
+MEASURED = dataclasses.replace(OPTIONS, doislandflux=True)
 
 
 class Capturing(sf.SourceFinder):
@@ -112,26 +115,44 @@ def make(field, island_data):
 
 
 def guess(field, island):
-    return island_fit.guess_island(island, field.finder.wcshelper)
+    return island_fit.guess_island(island, OPTIONS, field.finder.wcshelper)
 
 
 def fitted(field, island, docov=True):
     return island_fit.fit_pixels(
-        island.data, guess(field, island), island.pixbeam, np.nanmax(island.rms), docov
+        island.data,
+        guess(field, island),
+        pixbeam=island.pixbeam,
+        noise=np.nanmax(island.rms),
+        docov=docov,
     )
 
 
 def components_of(field, island, fit, is_flag=0):
     return island_fit.to_components(
-        fit.result,
-        fit.model,
-        island.number,
-        island.xmin,
-        island.ymin,
-        is_flag,
-        island.bkg,
-        island.rms,
-        field.finder.wcshelper,
+        result=fit.result,
+        model=fit.model,
+        isle_num=island.number,
+        xmin=island.xmin,
+        ymin=island.ymin,
+        is_flag=is_flag,
+        bkg=island.bkg,
+        rms=island.rms,
+        wcshelper=field.finder.wcshelper,
+    )
+
+
+def summits(data, curve, max_summits, wcshelper):
+    """The initial guess of an island that is given as arrays, in noise of 1"""
+    return island_fit.initial_parameters(
+        data=data,
+        rmsimg=np.ones_like(data),
+        curve=curve,
+        innerclip=INNERCLIP,
+        outerclip=OUTERCLIP,
+        origin=(0, 0),
+        max_summits=max_summits,
+        wcshelper=wcshelper,
     )
 
 
@@ -207,7 +228,7 @@ def test_curvature_compares_with_the_pixels_around_the_box(box):
 
 
 def test_make_island(field):
-    """An island has the pixels, the maps and the clips of its box"""
+    """An island has the pixels and the maps of its box"""
     finder = field.finder
     for island_data, row, col in zip(field.islands, field.rows, field.cols):
         island = make(field, island_data)
@@ -233,14 +254,6 @@ def test_make_island(field):
             raise AssertionError("the peak of the island is not a maximum")
         if np.hypot(peak[0] + xmin - row, peak[1] + ymin - col) > 1.5:
             raise AssertionError("the peak of the island is not at its source")
-        if (island.innerclip, island.outerclip, island.max_summits) != (
-            INNERCLIP,
-            OUTERCLIP,
-            None,
-        ):
-            raise AssertionError("the clips are not those of the source finder")
-        if island.doislandflux:
-            raise AssertionError("the island is to be measured, which was not asked")
 
 
 def changing_beam(x, y):
@@ -371,10 +384,10 @@ def test_estimate_lmfit_parinfo_is_initial_parameters(field):
         island.data,
         island.rms,
         island.curvature,
-        island.innerclip,
-        island.outerclip,
+        INNERCLIP,
+        OUTERCLIP,
         offsets=[island.xmin, island.ymin],
-        max_summits=island.max_summits,
+        max_summits=None,
     )
     if model != guess(field, island):
         raise AssertionError("estimate_lmfit_parinfo gives another model")
@@ -385,15 +398,14 @@ def test_initial_parameters_of_many_components(field):
     data = np.full((9, 20), 5.0)
     data[4, 4], data[4, 10], data[4, 16] = 30.0, 20.0, 10.0
     curve = island_fit.curvature(data, 0, 9, 0, 20)
-    arguments = (data, np.ones_like(data), curve, INNERCLIP, OUTERCLIP, (0, 0))
     wcshelper = field.finder.wcshelper
-    params = island_fit.initial_parameters(*arguments, None, wcshelper)
+    params = summits(data, curve, None, wcshelper)
     if params["components"].value != 3:
         raise AssertionError(f"{params['components'].value} components")
     # the brightest first
     if [params[f"c{i}_amp"].value for i in range(3)] != [30.0, 20.0, 10.0]:
         raise AssertionError("the components are not in order of their peaks")
-    limited = island_fit.initial_parameters(*arguments, 2, wcshelper)
+    limited = summits(data, curve, 2, wcshelper)
     if [limited[f"c{i}_amp"].vary for i in range(3)] != [True, True, False]:
         raise AssertionError("max_summits does not fix the third component")
     if not int(limited["c2_flags"].value) & flags.NOTFIT:
@@ -405,16 +417,7 @@ def test_a_summit_below_the_seed_clip_is_no_component(field):
     # one summit above the seed clip, and one between the flood and the seed clip
     data[4, 4], data[4, 10] = 30.0, 4.9
     curve = island_fit.curvature(data, 0, 9, 0, 14)
-    params = island_fit.initial_parameters(
-        data,
-        np.ones_like(data),
-        curve,
-        INNERCLIP,
-        OUTERCLIP,
-        (0, 0),
-        None,
-        field.finder.wcshelper,
-    )
+    params = summits(data, curve, None, field.finder.wcshelper)
     if params["components"].value != 1 or params["c0_amp"].value != 30.0:
         raise AssertionError(f"{params['components'].value} components")
 
@@ -423,16 +426,7 @@ def test_no_initial_parameters_without_a_summit(field):
     """A flat island has no maximum, so there is nothing to fit"""
     data = np.full((5, 5), 6.0)
     curve = np.zeros((5, 5), dtype=np.int8)
-    params = island_fit.initial_parameters(
-        data,
-        np.ones_like(data),
-        curve,
-        INNERCLIP,
-        OUTERCLIP,
-        (0, 0),
-        None,
-        field.finder.wcshelper,
-    )
+    params = summits(data, curve, None, field.finder.wcshelper)
     if params is not None:
         raise AssertionError("a model for an island without a summit")
 
@@ -500,7 +494,11 @@ def test_fit_pixels_scales_the_uncertainties_with_the_noise(field):
     island = make(field, field.islands[0])
     once, thrice = (
         island_fit.fit_pixels(
-            island.data, guess(field, island), island.pixbeam, noise, True
+            island.data,
+            guess(field, island),
+            pixbeam=island.pixbeam,
+            noise=noise,
+            docov=True,
         ).model
         for noise in (1.0, 3.0)
     )
@@ -606,7 +604,9 @@ def test_result_to_components_is_the_functions(field):
     island = make(field, island_data)
     fit = fitted(field, island)
     wcshelper = field.finder.wcshelper
-    expected = island_fit.island_sources(island, fit.result, fit.model, 0, wcshelper)
+    expected = island_fit.island_sources(
+        island, fit.result, fit.model, 0, MEASURED, wcshelper
+    )
     sources = field.finder.result_to_components(fit.result, fit.model, island_data, 0)
     if [type(s) for s in sources] != [ComponentSource, IslandSource]:
         raise AssertionError("not one component and its island")
@@ -625,14 +625,14 @@ def test_to_island_source(field):
         island = make(field, island_data)
         offsets = (island.xmin, island.xmax, island.ymin, island.ymax)
         measured = island_fit.to_island_source(
-            island.data,
-            island.number,
-            3,
-            offsets,
-            island.outerclip,
-            island.bkg,
-            island.rms,
-            field.finder.wcshelper,
+            idata=island.data,
+            isle_num=island.number,
+            components=3,
+            box=offsets,
+            outerclip=OUTERCLIP,
+            bkg=island.bkg,
+            rms=island.rms,
+            wcshelper=field.finder.wcshelper,
         )
         if type(measured) is not IslandSource:
             raise AssertionError(f"a {type(measured)}")
@@ -670,7 +670,12 @@ def test_blank_island(field):
     island = make(field, field.islands[0])
     image = field.finder.img.copy()
     island_fit.blank_island(
-        image, island.data, island.rms, island.outerclip, island.xmin, island.ymin
+        image=image,
+        idata=island.data,
+        rms=island.rms,
+        outerclip=OUTERCLIP,
+        xmin=island.xmin,
+        ymin=island.ymin,
     )
     blanked = np.isnan(image) & np.isfinite(field.finder.img)
     expected = np.zeros_like(blanked)
@@ -704,8 +709,8 @@ def test_fit_island(field):
     wcshelper = field.finder.wcshelper
     components = []
     for island_data in field.islands:
-        island = dataclasses.replace(make(field, island_data), doislandflux=True)
-        sources = island_fit.fit_island(island, wcshelper, True)
+        island = make(field, island_data)
+        sources = island_fit.fit_island(island, MEASURED, wcshelper)
         if [type(s) for s in sources] != [ComponentSource, IslandSource]:
             raise AssertionError("not one component and its island")
         component, measured = sources
@@ -715,8 +720,7 @@ def test_fit_island(field):
             raise AssertionError("the island does not have its one component")
         components.append(component)
         # the island is only measured if that is asked for
-        island = dataclasses.replace(island, doislandflux=False)
-        if len(island_fit.fit_island(island, wcshelper, True)) != 1:
+        if len(island_fit.fit_island(island, OPTIONS, wcshelper)) != 1:
             raise AssertionError("an island that was not asked for")
     check_pulls(field.sim, components)
 
@@ -725,7 +729,7 @@ def test_fit_island_takes_the_noise_of_the_island_as_its_largest(field):
     """The uncertainties are those for the greatest noise in the box"""
     island = make(field, field.islands[0])
     wcshelper = field.finder.wcshelper
-    (before,) = island_fit.fit_island(island, wcshelper, True)
+    (before,) = island_fit.fit_island(island, OPTIONS, wcshelper)
     # a corner of the box, which is not a pixel of the island
     corner = (0, 0)
     if np.isfinite(island.data[corner]):
@@ -733,7 +737,7 @@ def test_fit_island_takes_the_noise_of_the_island_as_its_largest(field):
     rms = island.rms.copy()
     rms[corner] = 3 * np.nanmax(island.rms)
     (after,) = island_fit.fit_island(
-        dataclasses.replace(island, rms=rms), wcshelper, True
+        dataclasses.replace(island, rms=rms), OPTIONS, wcshelper
     )
     if after.peak_flux != before.peak_flux:
         raise AssertionError("the fit depends on the noise outside of the island")
@@ -744,26 +748,54 @@ def test_fit_island_takes_the_noise_of_the_island_as_its_largest(field):
         )
 
 
+def test_fit_island_fits_as_the_options_say(field):
+    island = make(field, field.islands[0])
+    wcshelper = field.finder.wcshelper
+    (default,) = island_fit.fit_island(island, OPTIONS, wcshelper)
+
+    # without the correlation of the noise the uncertainties are smaller
+    nocov = dataclasses.replace(OPTIONS, docov=False)
+    (component,) = island_fit.fit_island(island, nocov, wcshelper)
+    if not 0 < component.err_peak_flux < default.err_peak_flux:
+        raise AssertionError(
+            f"err_peak_flux is {component.err_peak_flux} without the covariance, "
+            f"and {default.err_peak_flux} with it"
+        )
+
+    # a component beyond max_summits is not fitted
+    none = dataclasses.replace(OPTIONS, max_summits=0)
+    (component,) = island_fit.fit_island(island, none, wcshelper)
+    if not component.flags & flags.NOTFIT or component.peak_flux == default.peak_flux:
+        raise AssertionError("a component was fitted with max_summits of 0")
+
+    # a higher seed clip than the peak of the island leaves nothing to fit
+    high = dataclasses.replace(OPTIONS, innerclip=2 * TRUTH["peak_flux"])
+    if island_fit.fit_island(island, high, wcshelper) != []:
+        raise AssertionError("sources of an island that is below the seed clip")
+
+
 def test_fit_island_takes_its_steps_as_arguments(field):
     """The initial guess and the conversion are the functions that are given"""
     island = make(field, field.islands[0])
     wcshelper = field.finder.wcshelper
-    (expected,) = island_fit.fit_island(island, wcshelper, True)
+    (expected,) = island_fit.fit_island(island, OPTIONS, wcshelper)
     seen = []
 
-    def guess(island, wcshelper):
+    def guess(island, options, wcshelper):
         seen.append("guess")
-        return island_fit.guess_island(island, wcshelper)
+        return island_fit.guess_island(island, options, wcshelper)
 
-    def convert(island, result, model, is_flag, wcshelper):
+    def convert(island, result, model, is_flag, options, wcshelper):
         seen.append("convert")
-        sources = island_fit.island_sources(island, result, model, is_flag, wcshelper)
+        sources = island_fit.island_sources(
+            island, result, model, is_flag, options, wcshelper
+        )
         for source in sources:
             source.flags |= flags.WCSERR
         return sources
 
     (source,) = island_fit.fit_island(
-        island, wcshelper, True, guess=guess, convert=convert
+        island, OPTIONS, wcshelper, guess=guess, convert=convert
     )
     if seen != ["guess", "convert"]:
         raise AssertionError(f"the steps that were called: {seen}")
@@ -772,7 +804,11 @@ def test_fit_island_takes_its_steps_as_arguments(field):
 
     # without a model there is nothing to fit, and nothing to convert
     sources = island_fit.fit_island(
-        island, wcshelper, True, guess=lambda island, wcs: None, convert=convert
+        island,
+        OPTIONS,
+        wcshelper,
+        guess=lambda island, options, wcs: None,
+        convert=convert,
     )
     if sources != [] or seen != ["guess", "convert"]:
         raise AssertionError("sources, or a conversion, without an initial guess")
@@ -781,10 +817,8 @@ def test_fit_island_takes_its_steps_as_arguments(field):
 def test_fit_island_without_a_summit(field):
     """An island in which no component is found gives no sources"""
     island = make(field, field.islands[0])
-    flat = dataclasses.replace(
-        island, curvature=np.zeros_like(island.curvature), doislandflux=True
-    )
-    if island_fit.fit_island(flat, field.finder.wcshelper, True) != []:
+    flat = dataclasses.replace(island, curvature=np.zeros_like(island.curvature))
+    if island_fit.fit_island(flat, MEASURED, field.finder.wcshelper) != []:
         raise AssertionError("sources for an island without a summit")
 
 
@@ -811,7 +845,7 @@ def row_of(island, pixels):
 def test_fit_island_with_few_pixels(field, pixels, expected):
     """A small island gets the shape of the beam, and flags that say so"""
     island = row_of(make(field, field.islands[0]), pixels)
-    (component,) = island_fit.fit_island(island, field.finder.wcshelper, True)
+    (component,) = island_fit.fit_island(island, OPTIONS, field.finder.wcshelper)
     if component.flags != expected:
         raise AssertionError(f"flags {component.flags} for {pixels} pixels")
     # the major axis starts 1% above the minor one, and stays there
@@ -835,13 +869,65 @@ def test_island_sources(field):
     fit = fitted(field, island)
     wcshelper = field.finder.wcshelper
     (component,) = island_fit.island_sources(
-        island, fit.result, fit.model, 0, wcshelper
+        island, fit.result, fit.model, 0, OPTIONS, wcshelper
     )
     if type(component) is not ComponentSource:
         raise AssertionError(f"a {type(component)} for an island that is not measured")
-    island = dataclasses.replace(island, doislandflux=True)
-    sources = island_fit.island_sources(island, fit.result, fit.model, 0, wcshelper)
+    sources = island_fit.island_sources(
+        island, fit.result, fit.model, 0, MEASURED, wcshelper
+    )
     if [type(s) for s in sources] != [ComponentSource, IslandSource]:
         raise AssertionError("not one component and its island")
     if sources[1].components != 1 or sources[0].island != island.number:
         raise AssertionError("the island does not have its component")
+
+
+def test_the_options_that_are_not_given():
+    """Only the clips have to be given: the rest is as the source finder has it"""
+    expected = island_fit.FitOptions(
+        innerclip=INNERCLIP,
+        outerclip=OUTERCLIP,
+        max_summits=None,
+        docov=True,
+        dobias=False,
+        doislandflux=False,
+    )
+    if OPTIONS != expected:
+        raise AssertionError(f"{OPTIONS}")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        OPTIONS.docov = False
+
+
+def test_the_source_finder_fits_with_its_options(field, monkeypatch, tmp_path):
+    """What the source finder is asked for reaches the fit of every island"""
+    seen = []
+
+    def fit_island(island, options, wcshelper, guess, convert):
+        seen.append(options)
+        return []
+
+    monkeypatch.setattr(island_fit, "fit_island", fit_island)
+    filename = str(tmp_path / "image.fits")
+    fits.writeto(filename, field.finder.img, field.sim.header)
+    sf.SourceFinder().find_sources_in_image(
+        filename,
+        rms=1.0,
+        bkg=0.0,
+        cores=1,
+        progress=False,
+        innerclip=6,
+        outerclip=3,
+        max_summits=2,
+        docov=False,
+        doislandflux=True,
+    )
+    expected = island_fit.FitOptions(
+        innerclip=6,
+        outerclip=3,
+        max_summits=2,
+        docov=False,
+        dobias=False,
+        doislandflux=True,
+    )
+    if len(seen) < SOURCES or set(seen) != {expected}:
+        raise AssertionError(f"{len(seen)} islands were fitted with {set(seen)}")

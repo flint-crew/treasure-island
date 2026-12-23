@@ -323,14 +323,14 @@ class SourceFinder:
           within this island.
         """
         return _island_fit.initial_parameters(
-            data,
-            rmsimg,
-            curve,
-            innerclip,
-            outerclip,
-            offsets,
-            max_summits,
-            self.wcshelper,
+            data=data,
+            rmsimg=rmsimg,
+            curve=curve,
+            innerclip=innerclip,
+            outerclip=outerclip,
+            origin=offsets,
+            max_summits=max_summits,
+            wcshelper=self.wcshelper,
         )
 
     def result_to_components(self, result, model, island_data, isflags):
@@ -363,21 +363,26 @@ class SourceFinder:
         bkg = self.bkgimg[box]
 
         sources = _island_fit.to_components(
-            result,
-            model,
-            island_data.isle_num,
-            xmin,
-            ymin,
-            isflags,
-            bkg,
-            rms,
-            self.wcshelper,
+            result=result,
+            model=model,
+            isle_num=island_data.isle_num,
+            xmin=xmin,
+            ymin=ymin,
+            is_flag=isflags,
+            bkg=bkg,
+            rms=rms,
+            wcshelper=self.wcshelper,
         )
 
         if self.blank:
             outerclip = island_data.scalars[1]
             _island_fit.blank_island(
-                self.img, island_data.i, rms, outerclip, xmin, ymin
+                image=self.img,
+                idata=island_data.i,
+                rms=rms,
+                outerclip=outerclip,
+                xmin=xmin,
+                ymin=ymin,
             )
 
         # calculate the integrated island flux if required
@@ -385,15 +390,15 @@ class SourceFinder:
             _, outerclip, _ = island_data.scalars
             sources.append(
                 _island_fit.to_island_source(
-                    island_data.i,
-                    island_data.isle_num,
+                    idata=island_data.i,
+                    isle_num=island_data.isle_num,
                     # an island without components is said to have one
-                    max(len(sources), 1),
-                    island_data.offsets,
-                    outerclip,
-                    bkg,
-                    rms,
-                    self.wcshelper,
+                    components=max(len(sources), 1),
+                    box=island_data.offsets,
+                    outerclip=outerclip,
+                    bkg=bkg,
+                    rms=rms,
+                    wcshelper=self.wcshelper,
                 )
             )
         return sources
@@ -1041,7 +1046,9 @@ class SourceFinder:
                     else:
                         logger.critical("Cannot determine pixel beam")
                 errs = np.nanmax(rmsimg[int(xmin) : int(xmax), int(ymin) : int(ymax)])
-                fit = _island_fit.fit_pixels(idata, params, pixbeam, errs, self.docov)
+                fit = _island_fit.fit_pixels(
+                    idata, params, pixbeam=pixbeam, noise=errs, docov=self.docov
+                )
                 result, model = fit.result, fit.model
 
             # convert the results to a source object
@@ -1098,30 +1105,35 @@ class SourceFinder:
         if island is None:
             return []
 
+        innerclip, outerclip, max_summits = island_data.scalars
+        options = _island_fit.FitOptions(
+            innerclip=innerclip,
+            outerclip=outerclip,
+            max_summits=max_summits,
+            docov=self.docov,
+            dobias=self.dobias,
+            doislandflux=island_data.doislandflux,
+        )
+
         # The initial guess and the conversion to sources are methods, which a
         # subclass can replace, so they are the ones that are used
-        def guess(island, wcshelper):
+        def guess(island, options, wcshelper):
             return self.estimate_lmfit_parinfo(
                 island.data,
                 island.rms,
                 island.curvature,
-                island.innerclip,
-                island.outerclip,
+                options.innerclip,
+                options.outerclip,
                 offsets=[island.xmin, island.ymin],
-                max_summits=island.max_summits,
+                max_summits=options.max_summits,
             )
 
-        def convert(island, result, model, is_flag, wcshelper):
+        def convert(island, result, model, is_flag, options, wcshelper):
             # this blanks the island in the image too, if that was asked for
             return self.result_to_components(result, model, island_data, is_flag)
 
         return _island_fit.fit_island(
-            island,
-            self.wcshelper,
-            self.docov,
-            self.dobias,
-            guess=guess,
-            convert=convert,
+            island, options, self.wcshelper, guess=guess, convert=convert
         )
 
     def find_sources_in_image(
