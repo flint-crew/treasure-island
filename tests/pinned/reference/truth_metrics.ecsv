@@ -176,6 +176,13 @@ metric value
 "priorized/stage 1/measured_int_flux" 144.0
 "priorized/stage 1/bias_int_flux" 0.0714
 "priorized/stage 1/ratio_int_flux" 1.0067
+"priorized points/stage 1/sources" 144.0
+"priorized points/stage 1/measured_peak_flux" 144.0
+"priorized points/stage 1/bias_peak_flux" 0.1504
+"priorized points/stage 1/ratio_peak_flux" 0.9367
+"priorized points/stage 1/measured_int_flux" 144.0
+"priorized points/stage 1/bias_int_flux" 0.1504
+"priorized points/stage 1/ratio_int_flux" 0.9367
 "priorized/stage 2/sources" 144.0
 "priorized/stage 2/measured_peak_flux" 144.0
 "priorized/stage 2/bias_peak_flux" 0.0634
@@ -189,6 +196,19 @@ metric value
 "priorized/stage 2/measured_dec" 144.0
 "priorized/stage 2/bias_dec" 0.3464
 "priorized/stage 2/ratio_dec" 0.9065
+"priorized points/stage 2/sources" 144.0
+"priorized points/stage 2/measured_peak_flux" 144.0
+"priorized points/stage 2/bias_peak_flux" -0.0232
+"priorized points/stage 2/ratio_peak_flux" 1.0402
+"priorized points/stage 2/measured_int_flux" 144.0
+"priorized points/stage 2/bias_int_flux" -0.0232
+"priorized points/stage 2/ratio_int_flux" 1.0402
+"priorized points/stage 2/measured_ra" 144.0
+"priorized points/stage 2/bias_ra" -0.1799
+"priorized points/stage 2/ratio_ra" 1.0726
+"priorized points/stage 2/measured_dec" 144.0
+"priorized points/stage 2/bias_dec" -0.052
+"priorized points/stage 2/ratio_dec" 1.0387
 "priorized/stage 3/sources" 144.0
 "priorized/stage 3/measured_peak_flux" 144.0
 "priorized/stage 3/bias_peak_flux" 0.123
@@ -211,3 +231,16 @@ metric value
 "priorized/stage 3/measured_pa" 144.0
 "priorized/stage 3/bias_pa" -0.1179
 "priorized/stage 3/ratio_pa" 0.9868
+"priorized points/stage 3/sources" 144.0
+"priorized points/stage 3/measured_peak_flux" 144.0
+"priorized points/stage 3/bias_peak_flux" 0.0429
+"priorized points/stage 3/ratio_peak_flux" 0.9792
+"priorized points/stage 3/measured_int_flux" 144.0
+"priorized points/stage 3/bias_int_flux" 0.099
+"priorized points/stage 3/ratio_int_flux" 0.9903
+"priorized points/stage 3/measured_ra" 144.0
+"priorized points/stage 3/bias_ra" 0.0623
+"priorized points/stage 3/ratio_ra" 1.0582
+"priorized points/stage 3/measured_dec" 144.0
+"priorized points/stage 3/bias_dec" -0.0487
+"priorized points/stage 3/ratio_dec" 1.0715
