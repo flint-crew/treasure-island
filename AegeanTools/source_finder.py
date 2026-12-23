@@ -6,54 +6,56 @@ The Aegean source finding program.
 from __future__ import annotations
 
 import copy
-import math
 import multiprocessing
 import os
 
 import lmfit
 import numpy as np
 from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
-from scipy.special import erf
 from tqdm import tqdm
 
-from . import __version__, cluster, flags
-from .angle_tools import bear, dec2dms, dec2hms, gcd
+from . import __version__, _island_fit, cluster, flags
+from ._island_fit import CC2FHWM as CC2FHWM
+from ._island_fit import FWHM2CC as FWHM2CC
+from .angle_tools import bear as bear
+from .angle_tools import dec2dms as dec2dms
+from .angle_tools import dec2hms as dec2hms
+from .angle_tools import gcd as gcd
 from .BANE import filter_image, get_step_size
 from .catalogs import load_table, table_to_source_list
 from .exceptions import AegeanError, AegeanNaNModelError
 from .fits_tools import load_image_band, write_fits
-from .fitting import (
-    Bmatrix,
-    Cmatrix,
-    bias_correct,
-    covar_errors,
-    do_lmfit,
-    elliptical_gaussian,
-    errors,
-    ntwodgaussian_lmfit,
-)
+from .fitting import Bmatrix as Bmatrix
+from .fitting import Cmatrix as Cmatrix
+from .fitting import bias_correct as bias_correct
+from .fitting import covar_errors as covar_errors
+from .fitting import do_lmfit as do_lmfit
+from .fitting import elliptical_gaussian as elliptical_gaussian
+from .fitting import errors as errors
+from .fitting import ntwodgaussian_lmfit
 from .logging import logger, logging
 from .models import (
     ComponentSource,
     DummyLM,
     IslandFittingData,
-    IslandSource,
     PixelIsland,
     SimpleSource,
     island_itergen,
 )
-from .msq2 import MarchingSquares
+from .models import IslandSource as IslandSource
+from .msq2 import MarchingSquares as MarchingSquares
 from .regions import Region
 from .wcs_helpers import Beam, WCSHelper
+
+# The imports that are written "name as name" are not used in this module since
+# the fit of an island moved to _island_fit. They could be imported from here
+# before, and other programs may do so. The functions of _island_fit are used
+# through the module, so that they do not become names of this one.
 
 __author__ = "Paul Hancock"
 
 header = """#Aegean version {0}
 # on dataset: {1}"""
-
-# constants
-CC2FHWM = 2 * math.sqrt(2 * math.log(2))
-FWHM2CC = 1 / CC2FHWM
 
 
 def find_islands(
@@ -256,62 +258,23 @@ class SourceFinder:
 
         if outerclip is None:
             outerclip = innerclip
-
-        # compute SNR image (data has already been background subtracted)
-        snr = abs(data) / rmsimg
-        # mask of pixles that are above the outerclip
-        a = snr >= outerclip
-        # segmentation a la scipy
-        l, n = label(a)
-        f = find_objects(l)
-
-        if n == 0:
-            logger.debug("There are no pixels above the clipping limit")
-            return
-        logger.debug(f"{data.shape} Found {n} islands total above flood limit")
-        # Yield values as before, though they are not sorted by flux
-        for i in range(n):
-            xmin, xmax = f[i][0].start, f[i][0].stop
-            ymin, ymax = f[i][1].start, f[i][1].stop
-            if np.any(
-                snr[xmin:xmax, ymin:ymax] > innerclip
-            ):  # obey inner clip constraint
-                # logger.info("{1} Island {0} is above the inner clip limit"
-                #               .format(i, data.shape))
-
-                # Flag pixel that are either below the flood level
-                # or belong to other islands that happen to be within
-                # the bounding box
-                island_mask = (snr[xmin:xmax, ymin:ymax] < outerclip) | (
-                    l[xmin:xmax, ymin:ymax] != i + 1
-                )
-                data_box = copy.deepcopy(
-                    data[xmin:xmax, ymin:ymax]
-                )  # copy so that we don't blank the master data
-
-                # blank out the bad pixels
-                data_box[island_mask] = np.nan
-                # check if there are any pixels left unmasked
-                if not np.any(np.isfinite(data_box)):
-                    # logger.info("{1} Island {0} has no non-masked pixels"
-                    #               .format(i,data.shape))
+        for data_box, xmin, xmax, ymin, ymax in _island_fit.flood(
+            data, rmsimg, innerclip, outerclip
+        ):
+            if domask and (self.region is not None):
+                snr = abs(data[xmin:xmax, ymin:ymax]) / rmsimg[xmin:xmax, ymin:ymax]
+                y, x = np.where(snr >= outerclip)
+                # convert indices of this sub region to indices in
+                # the greater image
+                yx = list(zip(y + ymin, x + xmin))
+                ra, dec = self.wcshelper.wcs.wcs_pix2world(yx, 1).transpose()
+                mask = self.region.sky_within(ra, dec, degin=True)
+                # if there are no un-masked pixels within the region
+                # then we skip this island.
+                if not np.any(mask):
                     continue
-
-                if domask and (self.region is not None):
-                    y, x = np.where(snr[xmin:xmax, ymin:ymax] >= outerclip)
-                    # convert indices of this sub region to indices in
-                    # the greater image
-                    yx = list(zip(y + ymin, x + xmin))
-                    ra, dec = self.wcshelper.wcs.wcs_pix2world(yx, 1).transpose()
-                    mask = self.region.sky_within(ra, dec, degin=True)
-                    # if there are no un-masked pixels within the region
-                    # then we skip this island.
-                    if not np.any(mask):
-                        continue
-                    logger.debug(f"Mask {mask}")
-                # logger.info("{1} Island {0} will be fit"
-                #               .format(i, data.shape))
-                yield data_box, xmin, xmax, ymin, ymax
+                logger.debug(f"Mask {mask}")
+            yield data_box, xmin, xmax, ymin, ymax
 
     ##
     # Estimating parameters, converting params -> sources,
@@ -359,251 +322,16 @@ class SourceFinder:
           The initial estimate of parameters for the components
           within this island.
         """
-
-        debug_on = logger.isEnabledFor(logging.DEBUG)
-        is_flag = 0
-
-        # check to see if this island is a negative peak since we need to
-        # treat such cases slightly differently
-        isnegative = np.nanmax(data[np.isfinite(data)]) < 0
-        if isnegative:
-            logger.debug("[is a negative island]")
-
-        if outerclip is None:
-            outerclip = innerclip
-
-        logger.debug(f" - shape {data.shape}")
-
-        if not data.shape == curve.shape:
-            logger.error("data and curvature are mismatched")
-            logger.error(f"data:{data.shape} curve:{curve.shape}")
-            raise AssertionError()
-
-        # For small islands we can't do a 6 param fit
-        # Don't count the NaN values as part of the island
-        non_nan_pix = len(data[np.where(np.isfinite(data))].ravel())
-        if non_nan_pix < 4:
-            logger.debug("FITERRSMALL!")
-            is_flag |= flags.FITERRSMALL
-        elif non_nan_pix <= 6:
-            logger.debug("FIXED2PSF")
-            is_flag |= flags.FIXED2PSF
-
-        if debug_on:
-            logger.debug(f" - size {len(data.ravel())}")
-
-        if (
-            min(data.shape) <= 2
-            or (is_flag & flags.FITERRSMALL)
-            or (is_flag & flags.FIXED2PSF)
-        ):
-            # 1d islands or small islands only get one source
-            if debug_on:
-                logger.debug("Tiny summit detected")
-                logger.debug(f"{data}")
-            summits = [[data, 0, data.shape[0], 0, data.shape[1]]]
-            # and are constrained to be point sources
-            is_flag |= flags.FIXED2PSF
-        else:
-            if isnegative:
-                # the summit should be able to include all pixels within
-                # the island not just those above innerclip
-                kappa_sigma = np.where(
-                    curve > 0.5,
-                    np.where(data + outerclip * rmsimg < 0, data, np.nan),
-                    np.nan,
-                )
-            else:
-                kappa_sigma = np.where(
-                    -1 * curve > 0.5,
-                    np.where(data - outerclip * rmsimg > 0, data, np.nan),
-                    np.nan,
-                )
-            summits = list(
-                self._gen_flood_wrap(
-                    kappa_sigma, np.ones(kappa_sigma.shape), 0, domask=False
-                )
-            )
-
-        params = lmfit.Parameters()
-        i = 0
-        summits_considered = 0
-        # This can happen when the image contains regions of nans
-        # the data/noise indicate an island,
-        # but the curvature doesn't back it up.
-        if len(summits) < 1:
-            logger.debug(f"Island has {len(summits)} summits")
-            return None
-
-        # add summits in reverse order of peak SNR - ie brightest first
-        for summit, xmin, xmax, ymin, ymax in sorted(
-            summits, key=lambda x: np.nanmax(-1.0 * abs(x[0]))
-        ):
-            summits_considered += 1
-            summit_flag = is_flag
-            if debug_on:
-                logger.debug(
-                    f"Summit({i}) - shape:{summit.shape} x:[{ymin}-{ymax}] y:[{xmin}-{xmax}]"
-                )
-            try:
-                if isnegative:
-                    amp = np.nanmin(summit)
-                    xpeak, ypeak = np.unravel_index(np.nanargmin(summit), summit.shape)
-                else:
-                    amp = np.nanmax(summit)
-                    xpeak, ypeak = np.unravel_index(np.nanargmax(summit), summit.shape)
-            except ValueError as e:
-                if "All-NaN" in e.message:
-                    logger.warning("Summit of nan's detected - this shouldn't happen")
-                    continue
-                else:
-                    raise e
-
-            if debug_on:
-                logger.debug(f" - max is {amp:f}")
-                logger.debug(f" - peak at {xpeak},{ypeak}")
-            yo = ypeak + ymin
-            xo = xpeak + xmin
-
-            # Summits are allowed to include pixels that are between the
-            # outer and inner clip. This means that sometimes we get
-            # a summit that has all it's pixels below the inner clip.
-            # So we test for that here.
-            snr = np.nanmax(
-                abs(
-                    data[xmin : xmax + 1, ymin : ymax + 1]
-                    / rmsimg[xmin : xmax + 1, ymin : ymax + 1]
-                )
-            )
-            if snr < innerclip:
-                logger.debug(f"Summit has SNR {snr} < innerclip {innerclip}: skipping")
-                continue
-
-            # allow amp to be 5% or (innerclip) sigma higher
-            # TODO: the 5% should depend on the beam sampling
-            # note: when innerclip is 400 this becomes rather stupid
-            if amp > 0:
-                amp_min, amp_max = (
-                    0.95 * min(outerclip * rmsimg[xo, yo], amp),
-                    amp * 1.05 + innerclip * rmsimg[xo, yo],
-                )
-            else:
-                amp_max, amp_min = (
-                    0.95 * max(-outerclip * rmsimg[xo, yo], amp),
-                    amp * 1.05 - innerclip * rmsimg[xo, yo],
-                )
-
-            if debug_on:
-                logger.debug(f"a_min {amp_min}, a_max {amp_max}")
-
-            a, b, pa = self.wcshelper.get_psf_pix2pix(yo + offsets[0], xo + offsets[1])
-            if not (np.all(np.isfinite((a, b, pa)))):
-                logger.debug(" Summit has invalid WCS/Beam - Skipping.")
-                continue
-            pixbeam = Beam(a, b, pa)
-
-            # set a square limit based on the size of the pixbeam
-            xo_lim = 0.5 * np.hypot(pixbeam.a, pixbeam.b)
-            yo_lim = xo_lim
-
-            yo_min, yo_max = yo - yo_lim, yo + yo_lim
-
-            xo_min, xo_max = xo - xo_lim, xo + xo_lim
-
-            # the size of the island
-            xsize = data.shape[0]
-            ysize = data.shape[1]
-
-            # initial shape is the psf
-            sx = pixbeam.a * FWHM2CC
-            sy = pixbeam.b * FWHM2CC
-
-            # lmfit does silly things if we start with these
-            # two parameters being equal
-            sx = max(sx, sy * 1.01)
-
-            # constraints are based on the shape of the island
-            # sx,sy can become flipped so we set the min/max account for this
-            sx_min, sx_max = (
-                sy * 0.8,
-                max((max(xsize, ysize) + 1) * math.sqrt(2) * FWHM2CC, sx * 1.1),
-            )
-            sy_min, sy_max = (
-                sy * 0.8,
-                max((max(xsize, ysize) + 1) * math.sqrt(2) * FWHM2CC, sx * 1.1),
-            )
-
-            theta = pixbeam.pa  # Degrees
-            flag = summit_flag
-
-            # check to see if we are going to fit this component
-            if max_summits is not None:
-                maxxed = i >= max_summits
-            else:
-                maxxed = False
-
-            # components that are not fit need appropriate flags
-            if maxxed:
-                summit_flag |= flags.NOTFIT
-                summit_flag |= flags.FIXED2PSF
-
-            if debug_on:
-                logger.debug(" - var val min max | min max")
-                logger.debug(f" - amp {amp} {amp_min} {amp_max} ")
-                logger.debug(f" - xo {xo} {xo_min} {xo_max} ")
-                logger.debug(f" - yo {yo} {yo_min} {yo_max} ")
-                logger.debug(
-                    f" - sx {sx} {sx_min} {sx_max} | {sx_min * CC2FHWM} {sx_max * CC2FHWM}"
-                )
-                logger.debug(
-                    f" - sy {sy} {sy_min} {sy_max} | {sy_min * CC2FHWM} {sy_max * CC2FHWM}"
-                )
-                logger.debug(f" - theta {theta} {-180} {180}")
-                logger.debug(f" - flags {flag}")
-                logger.debug(f" - fit?  {not maxxed}")
-
-            # TODO: figure out how incorporate the circular constraint on sx/sy
-            prefix = f"c{i}_"
-            params.add(
-                prefix + "amp", value=amp, min=amp_min, max=amp_max, vary=not maxxed
-            )
-            params.add(
-                prefix + "xo",
-                value=xo,
-                min=float(xo_min),
-                max=float(xo_max),
-                vary=not maxxed,
-            )
-            params.add(
-                prefix + "yo",
-                value=yo,
-                min=float(yo_min),
-                max=float(yo_max),
-                vary=not maxxed,
-            )
-
-            if summit_flag & flags.FIXED2PSF > 0:
-                psf_vary = False
-            else:
-                psf_vary = not maxxed
-            params.add(prefix + "sx", value=sx, min=sx_min, max=sx_max, vary=psf_vary)
-            params.add(prefix + "sy", value=sy, min=sy_min, max=sy_max, vary=psf_vary)
-            params.add(prefix + "theta", value=theta, vary=psf_vary)
-            params.add(prefix + "flags", value=summit_flag, vary=False)
-
-            # starting at zero allows the maj/min axes to be fit better.
-            # if params[prefix + 'theta'].vary:
-            #     params[prefix + 'theta'].value = 0
-
-            i += 1
-        if debug_on:
-            logger.debug(f"Estimated sources: {i}")
-        # remember how many components are fit.
-        params.add("components", value=i, vary=False)
-        # params.components=i
-        if params["components"].value < 1:
-            logger.debug(f"Considered {summits_considered} summits, accepted {i}")
-        return params
+        return _island_fit.initial_parameters(
+            data,
+            rmsimg,
+            curve,
+            innerclip,
+            outerclip,
+            offsets,
+            max_summits,
+            self.wcshelper,
+        )
 
     def result_to_components(self, result, model, island_data, isflags):
         """
@@ -629,237 +357,45 @@ class SourceFinder:
         sources : list
           A list of components, and islands if requested.
         """
-
-        # island data
-        isle_num = island_data.isle_num
-        idata = island_data.i
         xmin, xmax, ymin, ymax = island_data.offsets
-
         box = slice(int(xmin), int(xmax)), slice(int(ymin), int(ymax))
         rms = self.rmsimg[box]
         bkg = self.bkgimg[box]
-        residual = np.median(result.residual), np.std(result.residual)
-        is_flag = isflags
 
-        sources = []
-        j = 0
-        for j in range(int(model["components"].value)):
-            src_flags = is_flag
-            source = ComponentSource()
-            source.island = isle_num
-            source.source = j
-            logger.debug(f" component {j}")
-            prefix = f"c{j}_"
-            xo = model[prefix + "xo"].value
-            yo = model[prefix + "yo"].value
-            sx = model[prefix + "sx"].value
-            sy = model[prefix + "sy"].value
-            theta = model[prefix + "theta"].value
-            amp = model[prefix + "amp"].value
-            src_flags |= int(model[prefix + "flags"].value)
-
-            # these are goodness of fit statistics for the entire island.
-            source.residual_mean = residual[0]
-            source.residual_std = residual[1]
-            # set the flags
-            source.flags = src_flags
-
-            # #pixel pos within island +
-            # island offset within region +
-            # region offset within image +
-            # 1 for luck
-            # (pyfits->fits conversion = luck)
-            x_pix = xo + xmin + 1
-            y_pix = yo + ymin + 1
-            # update the source xo/yo so the error calculations can be done
-            # correctly.  Note that you have to update the max or the value
-            # you set will be clipped at the max allowed value
-            model[prefix + "xo"].set(value=x_pix, max=np.inf)
-            model[prefix + "yo"].set(value=y_pix, max=np.inf)
-            # ------ extract source parameters ------
-
-            # fluxes
-            # the background and the noise are those of the pixel that is
-            # nearest to the component. bkg and rms are the maps within the
-            # box of the island, so xo and yo index them, and are clamped to
-            # the edge of the box
-            y = max(min(int(round(yo)), bkg.shape[1] - 1), 0)
-            x = max(min(int(round(xo)), bkg.shape[0] - 1), 0)
-            if not (np.isfinite(bkg[x, y]) and np.isfinite(rms[x, y])):
-                # the component is on a blank pixel, at the edge of the image:
-                # use the nearest pixel of the box that is not blank
-                filled = np.argwhere(np.isfinite(bkg) & np.isfinite(rms))
-                if len(filled) > 0:
-                    distance = (filled[:, 0] - xo) ** 2 + (filled[:, 1] - yo) ** 2
-                    x, y = filled[np.argmin(distance)]
-            source.background = bkg[x, y]
-            source.local_rms = rms[x, y]
-            source.peak_flux = amp
-
-            # all params are in degrees
-            (
-                source.ra,
-                source.dec,
-                source.a,
-                source.b,
-                source.pa,
-            ) = self.wcshelper.pix2sky_ellipse(
-                (x_pix, y_pix), sx * CC2FHWM, sy * CC2FHWM, theta
-            )
-            source.a *= 3600  # arcseconds
-            source.b *= 3600
-            # if one of these values are nan then there has been some problem
-            # with the WCS handling
-            if not all(
-                np.isfinite((source.ra, source.dec, source.a, source.b, source.pa))
-            ):
-                src_flags |= flags.WCSERR
-            # negative degrees is valid for RA, but I don't want them.
-            if source.ra < 0:
-                source.ra += 360
-            source.ra_str = dec2hms(source.ra)
-            source.dec_str = dec2dms(source.dec)
-
-            # calculate integrated flux
-            source.int_flux = source.peak_flux * sx * sy * CC2FHWM**2 * np.pi
-            # scale Jy/beam -> Jy using the area of the beam
-            source.int_flux /= self.wcshelper.get_beamarea_pix(source.ra, source.dec)
-
-            # Calculate errors for params that were fit (as well as int_flux)
-            errors(source, model, self.wcshelper)
-
-            # force a>=b, after calculating their errors so that those are swapped too
-            fix_shape(source)
-            # limit the pa to be in (-90,90]
-            source.pa = pa_limit(source.pa)
-
-            # keep any flags that were added when calculating the errors
-            source.flags |= src_flags
-            # add psf info
-            local_beam = self.wcshelper.get_skybeam(source.ra, source.dec)
-            if local_beam is not None:
-                source.psf_a = local_beam.a * 3600
-                source.psf_b = local_beam.b * 3600
-                source.psf_pa = local_beam.pa
-            else:
-                source.psf_a = 0
-                source.psf_b = 0
-                source.psf_pa = 0
-            sources.append(source)
-            logger.debug(source)
+        sources = _island_fit.to_components(
+            result,
+            model,
+            island_data.isle_num,
+            xmin,
+            ymin,
+            isflags,
+            bkg,
+            rms,
+            self.wcshelper,
+        )
 
         if self.blank:
             outerclip = island_data.scalars[1]
-            idx, idy = np.where(abs(idata) - outerclip * rms > 0)
-            idx += xmin
-            idy += ymin
-            self.img[idx, idy] = np.nan
+            _island_fit.blank_island(
+                self.img, island_data.i, rms, outerclip, xmin, ymin
+            )
 
         # calculate the integrated island flux if required
         if island_data.doislandflux:
             _, outerclip, _ = island_data.scalars
-            logger.debug(f"Integrated flux for island {isle_num}")
-            kappa_sigma = np.where(abs(idata) - outerclip * rms > 0, idata, np.nan)
-            logger.debug(f"- island shape is {kappa_sigma.shape}")
-
-            source = IslandSource()
-            source.flags = 0
-            source.island = isle_num
-            source.components = j + 1
-            source.peak_flux = np.nanmax(kappa_sigma)
-            # check for negative islands
-            if source.peak_flux < 0:
-                source.peak_flux = np.nanmin(kappa_sigma)
-            logger.debug(f"- peak flux {source.peak_flux}")
-
-            # positions and background
-            # if a component has been refit then it might have flux = np.nan
-            if np.isfinite(source.peak_flux):
-                positions = np.where(kappa_sigma == source.peak_flux)
-            else:
-                positions = [[kappa_sigma.shape[0] / 2], [kappa_sigma.shape[1] / 2]]
-            xy = positions[0][0] + xmin, positions[1][0] + ymin
-            radec = self.wcshelper.pix2sky(xy)
-            source.ra = radec[0]
-
-            # convert negative ra's to positive ones
-            if source.ra < 0:
-                source.ra += 360
-
-            source.dec = radec[1]
-            source.ra_str = dec2hms(source.ra)
-            source.dec_str = dec2dms(source.dec)
-            source.background = bkg[positions[0][0], positions[1][0]]
-            source.local_rms = rms[positions[0][0], positions[1][0]]
-            source.x_width, source.y_width = idata.shape
-            source.pixels = int(sum(np.isfinite(kappa_sigma).ravel() * 1.0))
-            source.extent = [xmin, xmax, ymin, ymax]
-
-            # TODO: investigate what happens when the sky coords are
-            #       skewed w.r.t the pixel coords
-
-            # calculate the area of the island as a fraction of the
-            # area of the bounding box
-            bl = self.wcshelper.pix2sky([xmax, ymin])
-            tl = self.wcshelper.pix2sky([xmax, ymax])
-            tr = self.wcshelper.pix2sky([xmin, ymax])
-            height = gcd(tl[0], tl[1], bl[0], bl[1])
-            width = gcd(tl[0], tl[1], tr[0], tr[1])
-            area = height * width
-            source.area = (
-                area * source.pixels / source.x_width / source.y_width
-            )  # area is in deg^2
-
-            # create contours around the data which was used in fitting
-            msq = MarchingSquares(kappa_sigma)
-            source.contour = [(a[0] + xmin, a[1] + ymin) for a in msq.perimeter]
-            # calculate the maximum angular size of this island,
-            # using a brute force method
-            source.max_angular_size = 0
-            for i, pos1 in enumerate(source.contour):
-                radec1 = self.wcshelper.pix2sky(pos1)
-                for j, pos2 in enumerate(source.contour[i:]):
-                    radec2 = self.wcshelper.pix2sky(pos2)
-                    dist = gcd(radec1[0], radec1[1], radec2[0], radec2[1])
-                    if dist > source.max_angular_size:
-                        source.max_angular_size = dist
-                        source.pa = bear(radec1[0], radec1[1], radec2[0], radec2[1])
-                        source.max_angular_size_anchors = [
-                            pos1[0],
-                            pos1[1],
-                            pos2[0],
-                            pos2[1],
-                        ]
-
-            logger.debug(
-                f"- peak position {source.ra_str}, {source.dec_str} [{positions[0][0]},{positions[1][0]}]"
-            )
-
-            # integrated flux
-            beam_area_pix = self.wcshelper.get_beamarea_pix(source.ra, source.dec)
-            beam_area = self.wcshelper.get_beamarea_deg2(source.ra, source.dec)
-            isize = source.pixels  # number of non zero pixels
-            logger.debug(f"- pixels used {isize}")
-            source.int_flux = np.nansum(kappa_sigma)  # total flux Jy/beam
-            logger.debug(f"- sum of pixles {source.int_flux}")
-            source.int_flux *= 4.0 * np.log(2.0) / beam_area_pix  # total flux in Jy
-            logger.debug(f"- integrated flux {source.int_flux}")
-            eta = (
-                erf(
-                    np.sqrt(
-                        -1
-                        * np.log(abs(source.local_rms * outerclip / source.peak_flux))
-                    )
+            sources.append(
+                _island_fit.to_island_source(
+                    island_data.i,
+                    island_data.isle_num,
+                    # an island without components is said to have one
+                    max(len(sources), 1),
+                    island_data.offsets,
+                    outerclip,
+                    bkg,
+                    rms,
+                    self.wcshelper,
                 )
-                ** 2
             )
-            logger.debug(f"- eta {eta}")
-            source.eta = eta
-            source.beam_area = beam_area
-
-            # I don't know how to calculate this error so we'll set it to nan
-            source.err_int_flux = np.nan
-            sources.append(source)
         return sources
 
     ##
@@ -1504,21 +1040,9 @@ class SourceFinder:
                         )
                     else:
                         logger.critical("Cannot determine pixel beam")
-                fac = 1 / np.sqrt(2)
-                if self.docov:
-                    C = Cmatrix(
-                        mx,
-                        my,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
-                        pixbeam.pa,
-                    )
-                    B = Bmatrix(C)
-                else:
-                    C = B = None
                 errs = np.nanmax(rmsimg[int(xmin) : int(xmax), int(ymin) : int(ymax)])
-                result, _ = do_lmfit(idata, params, B=B)
-                model = covar_errors(result.params, idata, errs=errs, B=B, C=C)
+                fit = _island_fit.fit_pixels(idata, params, pixbeam, errs, self.docov)
+                result, model = fit.result, fit.model
 
             # convert the results to a source object
             offsets = (xmin, xmax, ymin, ymax)
@@ -1568,212 +1092,37 @@ class SourceFinder:
           The sources that were fit.
         """
 
-        # global data
-        # dcurve = self.dcurve
-        rmsimg = self.rmsimg
-
-        # island data
-        isle_num = island_data.isle_num
-        idata = island_data.i
-        innerclip, outerclip, max_summits = island_data.scalars
-        xmin, xmax, ymin, ymax = island_data.offsets
-
-        logger.debug(f"xmin xmax ymin ymax {xmin} {xmax} {ymin} {ymax}")
-
-        # get the beam parameters at the center of this island
-        midra, middec = self.wcshelper.pix2sky(
-            [0.5 * (xmax + xmin), 0.5 * (ymax + ymin)]
+        island = _island_fit.make_island(
+            island_data, self.img, self.bkgimg, self.rmsimg, self.wcshelper
         )
-
-        logger.debug(f"midra middex {midra} {middec}")
-
-        try:
-            self.wcshelper.get_psf_sky2pix(midra, middec)
-        except ValueError:
-            # This island has no psf or is not 'on' the sky, ignore it
-            logger.debug("Beam sky2pix failed. Island has invalid WCS/Beam - Skipping.")
+        if island is None:
             return []
 
-        del middec, midra
+        # The initial guess and the conversion to sources are methods, which a
+        # subclass can replace, so they are the ones that are used
+        def guess(island, wcshelper):
+            return self.estimate_lmfit_parinfo(
+                island.data,
+                island.rms,
+                island.curvature,
+                island.innerclip,
+                island.outerclip,
+                offsets=[island.xmin, island.ymin],
+                max_summits=island.max_summits,
+            )
 
-        # the curvature needs a buffer of 1 pixel to correctly
-        # identify local min/max on the edge of the region.
-        # We need a 1 pix buffer (if available)
-        buffx = [
-            xmin - max(xmin - 1, 0),
-            min(xmax + 1, self.img.shape[0]) - xmax,
-        ]
-        buffy = [
-            ymin - max(ymin - 1, 0),
-            min(ymax + 1, self.img.shape[1]) - ymax,
-        ]
-        icurve = np.zeros(
-            shape=(
-                xmax - xmin + buffx[0] + buffx[1],
-                ymax - ymin + buffy[0] + buffy[1],
-            ),
-            dtype=np.int8,
+        def convert(island, result, model, is_flag, wcshelper):
+            # this blanks the island in the image too, if that was asked for
+            return self.result_to_components(result, model, island_data, is_flag)
+
+        return _island_fit.fit_island(
+            island,
+            self.wcshelper,
+            self.docov,
+            self.dobias,
+            guess=guess,
+            convert=convert,
         )
-        # compute peaks and convert to +/-1
-        peaks = maximum_filter(
-            self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ],
-            size=3,
-        )
-        pmask = np.where(
-            peaks
-            == self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ]
-        )
-        troughs = minimum_filter(
-            self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ],
-            size=3,
-        )
-        tmask = np.where(
-            troughs
-            == self.img[
-                xmin - buffx[0] : xmax + buffx[1], ymin - buffy[0] : ymax + buffy[0]
-            ]
-        )
-        icurve[pmask] = -1
-        icurve[tmask] = 1
-        # icurve and idata need to be the same size so we crop
-        # icurve based on the buffers that we computed
-        icurve = icurve[
-            buffx[0] : icurve.shape[0] - buffx[1], buffy[0] : icurve.shape[1] - buffy[1]
-        ]
-        del peaks, pmask, troughs, tmask
-
-        rms = rmsimg[xmin:xmax, ymin:ymax]
-
-        is_flag = 0
-        a, b, pa = self.wcshelper.get_psf_pix2pix(
-            (xmin + xmax) / 2.0, (ymin + ymax) / 2.0
-        )
-        if not np.all(np.isfinite((a, b, pa))):
-            # This island has no psf or is not 'on' the sky, ignore it
-            logger.debug("Island has invalid WCS/Beam - Skipping.")
-            return []
-        pixbeam = Beam(a, b, pa)
-
-        logger.debug("=====")
-        logger.debug(f"Island ({isle_num})")
-
-        params = self.estimate_lmfit_parinfo(
-            idata,
-            rms,
-            icurve,
-            innerclip,
-            outerclip,
-            offsets=[xmin, ymin],
-            max_summits=max_summits,
-        )
-        guessed_params = [params]
-
-        # POC here which allows for multiple guesses to  be made
-        # # create another guess which is just one less component
-        # n_components = 0
-        # if params is not None:
-        #     n_components = params["components"].value
-        # if n_components > 1:
-        #     less_params = copy.deepcopy(params)
-        #     prefix = f"c{n_components-1}_"
-        #     # delete the last component
-        #     for k in list(less_params.keys()):
-        #         if prefix in k:
-        #             del less_params[k]
-        #     less_params["components"].value = n_components - 1
-        #     guessed_params.append(less_params)
-
-        guessed_sources = []
-        for params in reversed(guessed_params):
-            # islands at the edge of a region of nans
-            # result in no components
-            if params is None or params["components"].value < 1:
-                continue
-
-            logger.debug(f"Rms is {np.shape(rms)}")
-            logger.debug(f"Isle is {np.shape(idata)}")
-            logger.debug(f" of which {sum(np.isnan(idata).ravel() * 1)} are masked")
-
-            # Check that there is enough data to do the fit
-            mx, my = np.where(np.isfinite(idata))
-            non_blank_pix = len(mx)
-            free_vars = len([1 for a in params.keys() if params[a].vary])
-            if non_blank_pix < free_vars or free_vars == 0:
-                logger.debug(
-                    f"Island {isle_num} doesn't have enough pixels to fit the given model"
-                )
-                logger.debug(f"non_blank_pix {non_blank_pix}, free_vars {free_vars}")
-                result = DummyLM()
-                model = params
-                is_flag |= flags.NOTFIT
-            else:
-                # Model is the fitted parameters
-                fac = 1 / np.sqrt(2)
-                if self.docov:
-                    C = Cmatrix(
-                        mx,
-                        my,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
-                        pixbeam.pa,
-                    )
-                    B = Bmatrix(C)
-                else:
-                    C = B = None
-                logger.debug(
-                    f"C({len(mx)},{len(my)},{pixbeam.a * FWHM2CC},{pixbeam.b * FWHM2CC},{pixbeam.pa})"
-                )
-                errs = np.nanmax(rms)
-                logger.debug("Initial params")
-                logger.debug(params.pretty_repr(oneline=False))
-                # params.pretty_print(columns=['value','min','max', 'vary'])
-                result, _ = do_lmfit(idata, params, B=B)
-                if not result.errorbars:
-                    is_flag |= flags.FITERR
-                # get the real (sky) parameter errors
-                model = covar_errors(result.params, idata, errs=errs, B=B, C=C)
-
-                if self.dobias and self.docov:
-                    x, y = np.indices(idata.shape)
-                    acf = elliptical_gaussian(
-                        x,
-                        y,
-                        1,
-                        0,
-                        0,
-                        pixbeam.a * FWHM2CC * fac,
-                        pixbeam.b * FWHM2CC * fac,
-                        pixbeam.pa,
-                    )
-                    bias_correct(model, idata, acf=acf * errs**2)
-
-                if not result.success:
-                    is_flag |= flags.FITERR
-
-            logger.debug("Final params")
-            logger.debug(model.pretty_repr(oneline=False))
-
-            # convert the fitting results to a list of sources [and islands]
-            sources = self.result_to_components(result, model, island_data, is_flag)
-            guessed_sources.append(sources)
-
-        best_sources = []
-        if len(guessed_sources) > 0:
-            # choose the best sources
-            best_sources = guessed_sources[0]
-            best_measure = guessed_sources[0][0].residual_std
-            for g in guessed_sources:
-                if g[0].residual_std < best_measure:
-                    best_sources = g
-                    best_measure = g[0].residual_std
-
-        return best_sources
 
     def find_sources_in_image(
         self,
@@ -2198,11 +1547,7 @@ def fix_shape(source):
       any object with a/b/pa/err_a/err_b properties
 
     """
-    if source.a < source.b:
-        source.a, source.b = source.b, source.a
-        source.err_a, source.err_b = source.err_b, source.err_a
-        source.pa += 90
-    return
+    _island_fit.fix_shape(source)
 
 
 def pa_limit(pa):
@@ -2220,11 +1565,7 @@ def pa_limit(pa):
     pa : float
       Rotate position angle.
     """
-    while pa <= -90:
-        pa += 180
-    while pa > 90:
-        pa -= 180
-    return pa
+    return _island_fit.pa_limit(pa)
 
 
 def theta_limit(theta):

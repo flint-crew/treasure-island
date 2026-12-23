@@ -7,15 +7,19 @@ is not removed, renamed or added without it being seen. If the change is meant,
 update the references with ``--update-pinned`` and add it to the changelog.
 
 Every module of the package is covered, whether it is in the documentation or
-not, apart from those whose names start with an underscore.
+not, apart from those whose names start with an underscore. The names of the
+package that a module imports are covered too, as they can be imported from it.
+Those of other packages are not.
 """
 
 from __future__ import annotations
 
 import argparse
+import collections
 import enum
 import importlib
 import inspect
+import os
 import pkgutil
 import sys
 from importlib.metadata import entry_points
@@ -25,6 +29,9 @@ import pytest
 
 import AegeanTools
 import pinning
+import simulate
+from AegeanTools import flags
+from AegeanTools import source_finder as sf
 
 pytestmark = pytest.mark.invariant
 
@@ -85,22 +92,25 @@ def class_members(full, cls):
 
 
 def members(module):
-    """A line for every public name that a module defines"""
+    """
+    A line for every public name that a module defines, and for every name of
+    another module of the package that can be imported from it: a program that
+    imports IslandSource from source_finder stops when that is no longer there
+    """
     lines = []
     for name, value in vars(module).items():
         if name.startswith("_") or inspect.ismodule(value):
             continue
         full = f"{module.__name__}.{name}"
-        defined_here = (
-            getattr(getattr(value, "py_func", value), "__module__", None)
-            == module.__name__
-        )
-        if inspect.isclass(value):
-            if defined_here:
+        owner = getattr(getattr(value, "py_func", value), "__module__", None)
+        defined_here = owner == module.__name__
+        if inspect.isclass(value) or callable(value):
+            if defined_here and inspect.isclass(value):
                 lines += class_members(full, value)
-        elif callable(value):
-            if defined_here:
+            elif defined_here:
                 lines.append(f"{full} {parameters(value)}")
+            elif owner is not None and owner.split(".")[0] == "AegeanTools":
+                lines.append(f"{full} [from {owner}]")
         elif isinstance(value, bool) or not isinstance(
             value, (int, float, str, tuple, list, dict)
         ):
@@ -189,3 +199,56 @@ def test_program_options(update_pinned, monkeypatch):
             f"{name} {line}" for line in options(programs[name].load(), monkeypatch)
         ]
     pinning.check_lines(lines, "program_options", update_pinned)
+
+
+def test_methods_of_the_source_finder_are_steps_of_the_fit():
+    """
+    estimate_lmfit_parinfo and result_to_components are public methods, and a
+    subclass that overrides them changes the fit: the names and the arguments
+    of the methods are not all that other programs can depend on
+    """
+    calls = collections.Counter()
+
+    class Counting(sf.SourceFinder):
+        def estimate_lmfit_parinfo(self, *args, **kwargs):
+            calls["estimate_lmfit_parinfo"] += 1
+            return super().estimate_lmfit_parinfo(*args, **kwargs)
+
+        def result_to_components(self, *args, **kwargs):
+            calls["result_to_components"] += 1
+            return super().result_to_components(*args, **kwargs)
+
+    class NoGuess(sf.SourceFinder):
+        def estimate_lmfit_parinfo(self, *args, **kwargs):
+            return None
+
+    class Flagging(sf.SourceFinder):
+        def result_to_components(self, *args, **kwargs):
+            sources = super().result_to_components(*args, **kwargs)
+            for source in sources:
+                source.flags |= flags.WCSERR
+            return sources
+
+    sim = simulate.simulate(noise="model", n=2, seed=7)
+    options = dict(rms=1.0, bkg=0.0, progress=False)
+    try:
+        found = Counting().find_sources_in_image(sim.filename, cores=1, **options)
+        if len(found) != 4:
+            raise AssertionError(f"{len(found)} sources were found")
+        if calls != {"estimate_lmfit_parinfo": 4, "result_to_components": 4}:
+            raise AssertionError(f"the blind fit of 4 islands called {dict(calls)}")
+
+        calls.clear()
+        Counting().priorized_fit_islands(sim.filename, catalogue=found, **options)
+        if calls != {"result_to_components": 4}:
+            raise AssertionError(f"the priorized fit of 4 islands called {dict(calls)}")
+
+        sources = NoGuess().find_sources_in_image(sim.filename, cores=1, **options)
+        if len(sources) != 0:
+            raise AssertionError(f"{len(sources)} sources without an initial guess")
+
+        sources = Flagging().find_sources_in_image(sim.filename, cores=1, **options)
+        if len(sources) != 4 or not all(s.flags & flags.WCSERR for s in sources):
+            raise AssertionError("the sources are not those of the method")
+    finally:
+        os.remove(sim.filename)

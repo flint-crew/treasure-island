@@ -1,7 +1,15 @@
 ### December 22 2026
 
+General
+- The test of the public names also covers the names of the package that a module imports, since other programs can import them from it. `tests/pinned/reference/public_api.txt` has 66 more lines for them, and no name has changed
+
 Aegean
 - **Priorized fitting no longer fits sources half a pixel from where they are.** The box in which a source is fitted was half a pixel off whenever its width was an odd number of pixels, which depends on the size of the source: it is for a source of the size of a beam of 5 or of 6 pixels, and is not for one of 5.3 or of 10 pixels. For such sources the positions of stages 2 and 3 were half a pixel too far along both axes, and the fluxes of stage 1, which keeps the positions, were too low: by 3.6% for a point source and a beam of 5 pixels. The box is now of whole pixels. The division that gave the half pixel dates from 2016, when Python 2 rounded it down. In the test image, whose pixels are 240 arcsec, most of the components of the three pinned priorized catalogues move by 120 to 200 arcsec or change their flux
+- The fit of an island is now a chain of functions, in the new module `AegeanTools/_island_fit.py`: `make_island`, `initial_parameters`, `fit_pixels`, `to_components` and `to_island_source`, and `fit_island` for all of them in order. They take the island, which is a dataclass, and the WCS helper as arguments, and nothing from the `SourceFinder`. No result changes. `SourceFinder.estimate_lmfit_parinfo` and `SourceFinder.result_to_components` remain the steps of the blind fit: `fit_island` takes its initial guess and its conversion to sources as arguments, and the `SourceFinder` gives it these two methods, so a subclass that overrides them still changes the fit. The module is private for now, as its functions will change when the model gets a description of its own
+- `to_components`, and so `SourceFinder.result_to_components`, no longer changes the model that it is given, in which the positions of the components became those in the image. A fit can now be converted more than once. `fitting.errors` has a new argument for this, `pixel`, which is the position of the source in the image when the model has it in other coordinates. Without it `errors` does what it did
+- The names that could be imported from `source_finder` still can be, such as `IslandSource` and `do_lmfit`, which it no longer uses itself
+- For an island that starts in the first column of an image, the pixels of its last column are now compared with the column after it when its local maxima and minima are looked for. No test image has such an island
+- An island with a summit of blank pixels no longer stops the program with an `AttributeError`
 
 ### December 21 2026
 

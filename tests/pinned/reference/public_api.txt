@@ -4,6 +4,7 @@ AegeanTools.AeRes.make_model (sources, shape, wcshelper, mask=, frac=, sigma=)
 AegeanTools.AeRes.make_residual (fitsfile, catalog, rfile, mfile=, add=, mask=, frac=, sigma=, colmap=)
 AegeanTools.BANE.clip_box (data, r_min, r_max, c_min, c_max, lo, hi, reps)
 AegeanTools.BANE.clip_points (start, stop, data, rows, cols, box_size, stat, vals)
+AegeanTools.BANE.compress [from AegeanTools.fits_tools]
 AegeanTools.BANE.filter_grid (filename, step_size, box_size, cores, shape, domask=, cube_index=)
 AegeanTools.BANE.filter_image (im_name, out_base, step_size=, box_size=, twopass=, cores=, mask=, compressed=, cube_index=)
 AegeanTools.BANE.get_step_size (header)
@@ -40,22 +41,41 @@ AegeanTools.BANE_fft.pad_reflect (array, pad_width)
 AegeanTools.BANE_fft.robust_bane (image, header, fft_bane_options=)
 AegeanTools.BANE_fft.tophat_kernel (diameter)
 AegeanTools.BANE_fft.write_outputs (out_files, mean, rms)
+AegeanTools.CLI.AeReg.check_attributes_for_regroup [from AegeanTools.cluster]
+AegeanTools.CLI.AeReg.load_table [from AegeanTools.catalogs]
 AegeanTools.CLI.AeReg.main ()
+AegeanTools.CLI.AeReg.regroup_dbscan [from AegeanTools.cluster]
+AegeanTools.CLI.AeReg.resize [from AegeanTools.cluster]
+AegeanTools.CLI.AeReg.save_catalog [from AegeanTools.catalogs]
+AegeanTools.CLI.AeReg.table_to_source_list [from AegeanTools.catalogs]
 AegeanTools.CLI.AeRes.main ()
+AegeanTools.CLI.AeRes.make_residual [from AegeanTools.AeRes]
 AegeanTools.CLI.BANE.main ()
 AegeanTools.CLI.MIMAS.main ()
+AegeanTools.CLI.SR6.compress [from AegeanTools.fits_tools]
+AegeanTools.CLI.SR6.expand [from AegeanTools.fits_tools]
+AegeanTools.CLI.SR6.get_step_size [from AegeanTools.BANE]
 AegeanTools.CLI.SR6.main ()
+AegeanTools.CLI.aegean.Beam [from AegeanTools.wcs_helpers]
 AegeanTools.CLI.aegean.check_projection (filename, options, log=)
+AegeanTools.CLI.aegean.check_table_formats [from AegeanTools.catalogs]
+AegeanTools.CLI.aegean.get_aux_files [from AegeanTools.source_finder]
 AegeanTools.CLI.aegean.header [constant]
 AegeanTools.CLI.aegean.main ()
+AegeanTools.CLI.aegean.save_catalog [from AegeanTools.catalogs]
+AegeanTools.CLI.aegean.show_formats [from AegeanTools.catalogs]
+AegeanTools.CLI.fix_beam.fix_aips_header [from AegeanTools.wcs_helpers]
+AegeanTools.CLI.fix_beam.load_file_or_hdu [from AegeanTools.fits_tools]
 AegeanTools.CLI.fix_beam.main (argv=)
 AegeanTools.CLI.fix_beam.search_beam (hdulist)
 AegeanTools.MIMAS.Dummy [class] (maxdepth=)
+AegeanTools.MIMAS.Region [from AegeanTools.regions]
 AegeanTools.MIMAS.box2poly (line)
 AegeanTools.MIMAS.circle2circle (line)
 AegeanTools.MIMAS.combine_regions (container)
 AegeanTools.MIMAS.galactic2fk5 (l, b)
 AegeanTools.MIMAS.intersect_regions (flist)
+AegeanTools.MIMAS.load_table [from AegeanTools.catalogs]
 AegeanTools.MIMAS.mask2mim (maskfile, mimfile, threshold=, maxdepth=)
 AegeanTools.MIMAS.mask_catalog (regionfile, infile, outfile, negate=, racol=, deccol=)
 AegeanTools.MIMAS.mask_file (regionfile, infile, outfile, negate=)
@@ -66,6 +86,7 @@ AegeanTools.MIMAS.mim2reg (mimfile, regfile)
 AegeanTools.MIMAS.poly2poly (line)
 AegeanTools.MIMAS.reg2mim (regfile, mimfile, maxdepth)
 AegeanTools.MIMAS.save_region (region, filename)
+AegeanTools.MIMAS.write_table [from AegeanTools.catalogs]
 AegeanTools.angle_tools.bear (ra1, dec1, ra2, dec2)
 AegeanTools.angle_tools.bear_rhumb (ra1, dec1, ra2, dec2)
 AegeanTools.angle_tools.dec2dec (dec)
@@ -76,7 +97,9 @@ AegeanTools.angle_tools.gcd (ra1, dec1, ra2, dec2)
 AegeanTools.angle_tools.ra2dec (ra)
 AegeanTools.angle_tools.translate (ra, dec, r, theta)
 AegeanTools.angle_tools.translate_rhumb (ra, dec, r, theta)
+AegeanTools.catalogs.ComponentSource [from AegeanTools.models]
 AegeanTools.catalogs.check_table_formats (files)
+AegeanTools.catalogs.classify_catalog [from AegeanTools.models]
 AegeanTools.catalogs.get_table_formats ()
 AegeanTools.catalogs.load_catalog (filename)
 AegeanTools.catalogs.load_table (filename)
@@ -92,9 +115,13 @@ AegeanTools.catalogs.writeFITSTable (filename, table)
 AegeanTools.catalogs.writeIslandContours (filename, catalog, fmt=)
 AegeanTools.catalogs.write_catalog (filename, catalog, fmt=, meta=, prefix=)
 AegeanTools.catalogs.write_table (table, filename)
+AegeanTools.cluster.Beam [from AegeanTools.wcs_helpers]
+AegeanTools.cluster.bear [from AegeanTools.angle_tools]
 AegeanTools.cluster.cc2fwhm [constant]
 AegeanTools.cluster.check_attributes_for_regroup (catalog)
 AegeanTools.cluster.fwhm2cc [constant]
+AegeanTools.cluster.gcd [from AegeanTools.angle_tools]
+AegeanTools.cluster.load_table [from AegeanTools.catalogs]
 AegeanTools.cluster.norm_dist (src1, src2)
 AegeanTools.cluster.pairwise_ellpitical_binary (sources, eps, far=)
 AegeanTools.cluster.regroup (catalog, eps, far=, dist=)
@@ -102,18 +129,22 @@ AegeanTools.cluster.regroup_dbscan (srccat, eps=)
 AegeanTools.cluster.regroup_vectorized (srccat, eps, far=, dist=)
 AegeanTools.cluster.resize (catalog, ratio=, wcshelper=)
 AegeanTools.cluster.sky_dist (src1, src2)
+AegeanTools.cluster.table_to_source_list [from AegeanTools.catalogs]
 AegeanTools.exceptions.AegeanError [class: Exception]
 AegeanTools.exceptions.AegeanNaNModelError [class: AegeanError]
+AegeanTools.fits_tools.AegeanError [from AegeanTools.exceptions]
 AegeanTools.fits_tools.compress (datafile, factor, outfile=)
 AegeanTools.fits_tools.expand (datafile, outfile=)
 AegeanTools.fits_tools.is_compressed (header)
 AegeanTools.fits_tools.load_file_or_hdu (filename)
 AegeanTools.fits_tools.load_image_band (filename, band=, hdu_index=, cube_index=)
 AegeanTools.fits_tools.write_fits (data, header, file_name)
+AegeanTools.fitting.AegeanNaNModelError [from AegeanTools.exceptions]
 AegeanTools.fitting.Bmatrix (C)
 AegeanTools.fitting.Cmatrix (x, y, sx, sy, theta)
 AegeanTools.fitting.ERR_MASK [constant]
 AegeanTools.fitting.RB_bias (data, pars, ita=, acf=)
+AegeanTools.fitting.bear [from AegeanTools.angle_tools]
 AegeanTools.fitting.bias_correct (params, data, acf=)
 AegeanTools.fitting.covar_errors (params, data, errs, B, C=)
 AegeanTools.fitting.do_lmfit (data, params, B=, errs=, dojac=)
@@ -121,7 +152,8 @@ AegeanTools.fitting.elliptical_gaussian (x, y, amp, xo, yo, sx, sy, theta)
 AegeanTools.fitting.elliptical_gaussian_with_alpha (x, y, v, amp, xo, yo, vo, sx, sy, theta, alpha, beta=)
 AegeanTools.fitting.emp_hessian (pars, x, y)
 AegeanTools.fitting.emp_jacobian (pars, x, y)
-AegeanTools.fitting.errors (source, model, wcshelper)
+AegeanTools.fitting.errors (source, model, wcshelper, pixel=)
+AegeanTools.fitting.gcd [from AegeanTools.angle_tools]
 AegeanTools.fitting.hessian (pars, x, y)
 AegeanTools.fitting.jacobian (pars, x, y)
 AegeanTools.fitting.lmfit_jacobian (pars, x, y, errs=, B=, emp=)
@@ -197,8 +229,21 @@ AegeanTools.regions.Region.vec2sky [classmethod] (vec, degrees=)
 AegeanTools.regions.Region.without (other)
 AegeanTools.regions.Region.write_fits (filename, moctool=)
 AegeanTools.regions.Region.write_reg (filename)
+AegeanTools.source_finder.AegeanError [from AegeanTools.exceptions]
+AegeanTools.source_finder.AegeanNaNModelError [from AegeanTools.exceptions]
+AegeanTools.source_finder.Beam [from AegeanTools.wcs_helpers]
+AegeanTools.source_finder.Bmatrix [from AegeanTools.fitting]
 AegeanTools.source_finder.CC2FHWM [constant]
+AegeanTools.source_finder.Cmatrix [from AegeanTools.fitting]
+AegeanTools.source_finder.ComponentSource [from AegeanTools.models]
+AegeanTools.source_finder.DummyLM [from AegeanTools.models]
 AegeanTools.source_finder.FWHM2CC [constant]
+AegeanTools.source_finder.IslandFittingData [from AegeanTools.models]
+AegeanTools.source_finder.IslandSource [from AegeanTools.models]
+AegeanTools.source_finder.MarchingSquares [from AegeanTools.msq2]
+AegeanTools.source_finder.PixelIsland [from AegeanTools.models]
+AegeanTools.source_finder.Region [from AegeanTools.regions]
+AegeanTools.source_finder.SimpleSource [from AegeanTools.models]
 AegeanTools.source_finder.SourceFinder [class] (**kwargs)
 AegeanTools.source_finder.SourceFinder.estimate_lmfit_parinfo (data, rmsimg, curve, innerclip, outerclip=, offsets=, max_summits=)
 AegeanTools.source_finder.SourceFinder.find_sources_in_image (filename, hdu_index=, outfile=, rms=, bkg=, max_summits=, innerclip=, outerclip=, cores=, rmsin=, bkgin=, beam=, doislandflux=, nopositive=, nonegative=, mask=, imgpsf=, blank=, docov=, cube_index=, progress=)
@@ -207,12 +252,30 @@ AegeanTools.source_finder.SourceFinder.priorized_fit_islands (filename, catalogu
 AegeanTools.source_finder.SourceFinder.result_to_components (result, model, island_data, isflags)
 AegeanTools.source_finder.SourceFinder.save_background_files (image_filename, hdu_index=, bkgin=, rmsin=, beam=, rms=, bkg=, cores=, outbase=, cube_index=)
 AegeanTools.source_finder.SourceFinder.save_image (outname)
+AegeanTools.source_finder.WCSHelper [from AegeanTools.wcs_helpers]
+AegeanTools.source_finder.bear [from AegeanTools.angle_tools]
+AegeanTools.source_finder.bias_correct [from AegeanTools.fitting]
+AegeanTools.source_finder.covar_errors [from AegeanTools.fitting]
+AegeanTools.source_finder.dec2dms [from AegeanTools.angle_tools]
+AegeanTools.source_finder.dec2hms [from AegeanTools.angle_tools]
+AegeanTools.source_finder.do_lmfit [from AegeanTools.fitting]
+AegeanTools.source_finder.elliptical_gaussian [from AegeanTools.fitting]
+AegeanTools.source_finder.errors [from AegeanTools.fitting]
+AegeanTools.source_finder.filter_image [from AegeanTools.BANE]
 AegeanTools.source_finder.find_islands (im, bkg, rms, seed_clip=, flood_clip=, region=, wcs=, log=)
 AegeanTools.source_finder.fix_shape (source)
+AegeanTools.source_finder.gcd [from AegeanTools.angle_tools]
 AegeanTools.source_finder.get_aux_files (basename)
+AegeanTools.source_finder.get_step_size [from AegeanTools.BANE]
 AegeanTools.source_finder.header [constant]
+AegeanTools.source_finder.island_itergen [from AegeanTools.models]
+AegeanTools.source_finder.load_image_band [from AegeanTools.fits_tools]
+AegeanTools.source_finder.load_table [from AegeanTools.catalogs]
+AegeanTools.source_finder.ntwodgaussian_lmfit [from AegeanTools.fitting]
 AegeanTools.source_finder.pa_limit (pa)
+AegeanTools.source_finder.table_to_source_list [from AegeanTools.catalogs]
 AegeanTools.source_finder.theta_limit (theta)
+AegeanTools.source_finder.write_fits [from AegeanTools.fits_tools]
 AegeanTools.wcs_helpers.Beam [class] (a, b, pa)
 AegeanTools.wcs_helpers.WCSHelper [class] (wcs, beam, pixscale, refpix, psf_file=)
 AegeanTools.wcs_helpers.WCSHelper.from_file [classmethod] (filename, beam=, psf_file=)
@@ -233,6 +296,9 @@ AegeanTools.wcs_helpers.WCSHelper.sky2pix (pos)
 AegeanTools.wcs_helpers.WCSHelper.sky2pix_ellipse (pos, a, b, pa)
 AegeanTools.wcs_helpers.WCSHelper.sky2pix_vec (pos, r, pa)
 AegeanTools.wcs_helpers.WCSHelper.sky_sep (pix1, pix2)
+AegeanTools.wcs_helpers.bear [from AegeanTools.angle_tools]
 AegeanTools.wcs_helpers.fix_aips_header (header)
+AegeanTools.wcs_helpers.gcd [from AegeanTools.angle_tools]
 AegeanTools.wcs_helpers.get_beam (header)
 AegeanTools.wcs_helpers.get_pixinfo (header)
+AegeanTools.wcs_helpers.translate [from AegeanTools.angle_tools]
