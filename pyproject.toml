@@ -62,7 +62,9 @@ faster = ["AegeanTools[fast]","mpi4py>=4.1"]
 
 # What is needed to work on the package. "uv sync" always installs dev
 [dependency-groups]
-dev = ["pytest", "mypy"]
+# distributed is for the tests of the fit on a cluster of dask: the package
+# itself does not need it
+dev = ["pytest", "mypy", "distributed"]
 docs = ["sphinx", "numpydoc", "sphinx-rtd-theme", "myst-parser"]
 
 [tool.pytest.ini_options]
