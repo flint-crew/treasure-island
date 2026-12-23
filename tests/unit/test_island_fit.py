@@ -1080,3 +1080,31 @@ def test_fit_islands_stops_at_an_error(field):
         island_fit.fit_islands(
             all_islands(field), OPTIONS, field.finder.wcshelper, executor, batch=4
         )
+
+
+def test_process_pool(field):
+    """A pool of spawned processes, which fits islands"""
+    with island_fit.process_pool(2) as pool:
+        if not isinstance(pool, ProcessPoolExecutor):
+            raise AssertionError(f"a {type(pool)}")
+        if pool._mp_context.get_start_method() != "spawn":
+            raise AssertionError("the processes are not spawned")
+        islands = all_islands(field)[:3]
+        wcshelper = field.finder.wcshelper
+        sources = island_fit.fit_islands(islands, OPTIONS, wcshelper, pool, batch=2)
+    check_same(sources, island_fit.fit_batch(islands, OPTIONS, wcshelper), False)
+
+
+def test_no_process_pool_in_a_daemon(monkeypatch):
+    """A daemon cannot start processes, so it gets no pool, and is told why"""
+
+    class Daemon:
+        daemon = True
+
+    warnings = []
+    monkeypatch.setattr(island_fit.multiprocessing, "current_process", Daemon)
+    monkeypatch.setattr(island_fit.logger, "warning", warnings.append)
+    if island_fit.process_pool(2) is not None:
+        raise AssertionError("a pool of processes in a daemon")
+    if len(warnings) != 1 or "daemon" not in warnings[0]:
+        raise AssertionError(f"the warnings were {warnings}")

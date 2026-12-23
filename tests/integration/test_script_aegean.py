@@ -81,6 +81,68 @@ def test_find():
     os.remove(tempfile)
 
 
+def test_fitcores(monkeypatch):
+    """Other processes fit the islands, and the catalogue is the same one"""
+    from astropy.table import Table
+
+    from AegeanTools import _island_fit
+
+    pools = []
+    process_pool = _island_fit.process_pool
+
+    def recording(cores):
+        pools.append(cores)
+        return process_pool(cores)
+
+    monkeypatch.setattr(_island_fit, "process_pool", recording)
+    tables = {}
+    for cores in (1, 2):
+        sys.argv = [
+            "",
+            image_SIN,
+            "--autoload",
+            "--island",
+            "--negative",
+            "--fitcores",
+            str(cores),
+            "--table",
+            f"{tempfile}_{cores}.csv",
+        ]
+        aegean.main()
+        tables[cores] = Table.read(f"{tempfile}_{cores}_comp.csv")
+        for kind in ("comp", "isle"):
+            os.remove(f"{tempfile}_{cores}_{kind}.csv")
+    if pools != [2]:
+        raise AssertionError(f"the pools that were made: {pools}")
+    one, two = tables[1], tables[2]
+    if len(one) < 5 or len(one) != len(two):
+        raise AssertionError(f"{len(one)} components with 1 process, {len(two)} with 2")
+    for name in one.colnames:
+        if name == "uuid":
+            continue
+        if one[name].dtype.kind == "f":
+            same = all(
+                abs(a - b) <= 1e-6 * abs(a) or (a != a and b != b)
+                for a, b in zip(one[name], two[name])
+            )
+        else:
+            same = list(one[name]) == list(two[name])
+        if not same:
+            raise AssertionError(f"{name} is not the same with 2 processes")
+
+
+def test_fitcores_stays_at_one_with_debug(monkeypatch):
+    """The other processes would log on their own, so --debug fits here"""
+    from AegeanTools import _island_fit
+
+    def no_pool(cores):
+        raise AssertionError(f"a pool of {cores} processes was asked for")
+
+    monkeypatch.setattr(_island_fit, "process_pool", no_pool)
+    sys.argv = ["", image_SIN, "--autoload", "--debug", "--fitcores", "2"]
+    aegean.main()
+
+
 def test_priorized():
     sys.argv = ["", image_SIN, "--table", tempfile + ".fits"]
     aegean.main()

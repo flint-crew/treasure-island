@@ -13,7 +13,7 @@ import lmfit
 import numpy as np
 import scipy
 
-from AegeanTools import __citation__, __version__
+from AegeanTools import __citation__, __version__, _island_fit
 from AegeanTools.catalogs import check_table_formats, save_catalog, show_formats
 from AegeanTools.logging import logger, logging
 from AegeanTools.source_finder import get_aux_files
@@ -125,6 +125,15 @@ def main():
         help="Number of CPU cores to use when calculating "
         "background and rms images [default: all cores]",
     )
+    group1.add_argument(
+        "--fitcores",
+        dest="fitcores",
+        type=int,
+        default=1,
+        help="Number of processes to fit the islands of a blind search with. "
+        "They take about 2 seconds to start, so they are of use for more "
+        "than about 500 islands. [default: 1]",
+    )
     group2.add_argument(
         "--noise",
         dest="noiseimg",
@@ -190,7 +199,7 @@ def main():
         dest="blank",
         action="store_true",
         default=False,
-        help="Create a blanked output image. [Only works if cores=1].",
+        help="Create a blanked output image.",
     )
     group3.add_argument(
         "--colprefix",
@@ -438,6 +447,8 @@ def main():
     if options.debug:
         logger.info("Setting cores=1 for debugging")
         options.cores = 1
+        # the other processes would log on their own, and not at this level
+        options.fitcores = 1
 
     # check/set cores to use
     if options.cores is None:
@@ -530,29 +541,39 @@ def main():
 
     if options.find:
         logger.info("Finding sources.")
-        found = sf.find_sources_in_image(
-            filename,
-            outfile=options.outfile,
-            hdu_index=options.hdu_index,
-            rms=options.rms,
-            bkg=options.bkg,
-            max_summits=options.max_summits,
-            innerclip=options.innerclip,
-            outerclip=options.outerclip,
-            cores=options.cores,
-            rmsin=options.noiseimg,
-            bkgin=options.backgroundimg,
-            beam=options.beam,
-            doislandflux=options.doislandflux,
-            nonegative=not options.negative,
-            nopositive=options.nopositive,
-            mask=options.region,
-            imgpsf=options.imgpsf,
-            blank=options.blank,
-            docov=options.docov,
-            cube_index=options.slice,
-            progress=options.progress,
-        )
+        # other processes fit the islands only if that was asked for
+        executor = None
+        if options.fitcores > 1:
+            logger.info(f"Fitting the islands with {options.fitcores} processes")
+            executor = _island_fit.process_pool(options.fitcores)
+        try:
+            found = sf.find_sources_in_image(
+                filename,
+                outfile=options.outfile,
+                hdu_index=options.hdu_index,
+                rms=options.rms,
+                bkg=options.bkg,
+                max_summits=options.max_summits,
+                innerclip=options.innerclip,
+                outerclip=options.outerclip,
+                cores=options.cores,
+                rmsin=options.noiseimg,
+                bkgin=options.backgroundimg,
+                beam=options.beam,
+                doislandflux=options.doislandflux,
+                nonegative=not options.negative,
+                nopositive=options.nopositive,
+                mask=options.region,
+                imgpsf=options.imgpsf,
+                blank=options.blank,
+                docov=options.docov,
+                cube_index=options.slice,
+                progress=options.progress,
+                executor=executor,
+            )
+        finally:
+            if executor is not None:
+                executor.shutdown()
         if options.blank:
             outname = basename + "_blank.fits"
             sf.save_image(outname)

@@ -15,8 +15,9 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import multiprocessing
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import Executor
+from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -1289,3 +1290,29 @@ def fit_islands(
         for future in futures:
             future.cancel()
     return sources
+
+
+def process_pool(cores: int) -> ProcessPoolExecutor | None:
+    """
+    A pool of processes to fit islands with: an executor for
+    :func:`fit_islands`, which the caller has to shut down. It takes about 2
+    seconds to start and to warm up.
+
+    The processes are spawned and not forked, as BANE and numba start threads,
+    and the fork of a process with threads can hang. A program that calls this
+    therefore needs the usual guard of its main module.
+
+    Returns
+    -------
+    pool : :class:`concurrent.futures.ProcessPoolExecutor`
+      None, with a warning, in a process that cannot start others: a daemon,
+      which the workers of dask are. There the executor of dask is the one to
+      fit with.
+    """
+    if multiprocessing.current_process().daemon:
+        logger.warning(
+            "This process is a daemon, which cannot start others, so there is "
+            "no pool of processes. On a worker of dask, use the executor of dask"
+        )
+        return None
+    return ProcessPoolExecutor(cores, mp_context=multiprocessing.get_context("spawn"))
