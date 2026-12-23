@@ -16,6 +16,7 @@ import copy
 import logging
 import math
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Executor
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,7 @@ from scipy.special import erf
 
 from . import flags
 from .angle_tools import bear, dec2dms, dec2hms, gcd
+from .exceptions import AegeanNaNModelError
 from .fitting import (
     Bmatrix,
     Cmatrix,
@@ -1179,3 +1181,111 @@ def fit_island(
                 best_measure, best_sources = measure, sources
 
     return best_sources
+
+
+def fit_batch(
+    islands: Sequence[Island], options: FitOptions, wcshelper: WCSHelper
+) -> list[list[ComponentSource | IslandSource]]:
+    """
+    Fit some islands, one after the other, with :func:`fit_island`. This is
+    what an executor runs for :func:`fit_islands`, so its arguments and what
+    it returns can be pickled.
+
+    Parameters
+    ----------
+    islands : list
+      The islands to fit.
+
+    options : :class:`FitOptions`
+      How to fit them.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the beam and the sky coordinates.
+
+    Returns
+    -------
+    sources : list
+      The sources of each island, in the order of the islands. An island gives
+      none if no component was found in it, or if its model has a value that
+      is not finite.
+    """
+    sources = []
+    for island in islands:
+        try:
+            sources.append(fit_island(island, options, wcshelper))
+        except AegeanNaNModelError:
+            sources.append([])
+    return sources
+
+
+def fit_islands(
+    islands: Sequence[Island],
+    options: FitOptions,
+    wcshelper: WCSHelper,
+    executor: Executor | None = None,
+    batch: int = 100,
+    progress: Callable[[int], object] | None = None,
+) -> list[list[ComponentSource | IslandSource]]:
+    """
+    Fit islands, in batches that an executor runs if one is given.
+
+    No executor is made here. The fits of a process pool take a third to a
+    fifth of the time with 4 to 8 processes, and a pool takes about 2 seconds
+    to start, so it is of use for more than about 500 islands. A thread pool
+    is of no use, as the fit is Python. On a worker of dask, which cannot start
+    processes, the executor of dask is the one to give.
+
+    Parameters
+    ----------
+    islands : list
+      The islands to fit.
+
+    options : :class:`FitOptions`
+      How to fit them.
+
+    wcshelper : :class:`AegeanTools.wcs_helpers.WCSHelper`
+      For the beam and the sky coordinates. It is sent with every batch.
+
+    executor : :class:`concurrent.futures.Executor`
+      What runs the batches. Without one they are run here, one after the
+      other.
+
+    batch : int
+      The number of islands of a batch. The time does not depend much on it.
+
+    progress : function
+      Called with the number of islands of each batch that is done.
+
+    Returns
+    -------
+    sources : list
+      The sources of each island, in the order of the islands, as
+      :func:`fit_batch` gives them. Their pixel quantities are those of a fit
+      without an executor. Their sky quantities can differ in the last
+      digits, by up to 1e-8 of their value, as the WCS helper is not exactly
+      the same after it was sent to another process.
+    """
+    if batch < 1:
+        raise ValueError(f"a batch of {batch} islands")
+    batches = [islands[i : i + batch] for i in range(0, len(islands), batch)]
+    sources: list[list[ComponentSource | IslandSource]] = []
+
+    if executor is None:
+        for part in batches:
+            sources += fit_batch(part, options, wcshelper)
+            if progress is not None:
+                progress(len(part))
+        return sources
+
+    futures = [executor.submit(fit_batch, part, options, wcshelper) for part in batches]
+    try:
+        # in the order of the islands, whichever batch is done first
+        for part, future in zip(batches, futures):
+            sources += future.result()
+            if progress is not None:
+                progress(len(part))
+    finally:
+        # after an error the other batches are of no use
+        for future in futures:
+            future.cancel()
+    return sources

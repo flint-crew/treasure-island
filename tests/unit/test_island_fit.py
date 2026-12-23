@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from typing import NamedTuple
 
 import numpy as np
@@ -21,6 +23,7 @@ import simulate
 from AegeanTools import _island_fit as island_fit
 from AegeanTools import flags
 from AegeanTools import source_finder as sf
+from AegeanTools.exceptions import AegeanNaNModelError
 from AegeanTools.models import ComponentSource, IslandSource
 
 # the clips of the source finder, if none are given
@@ -931,3 +934,149 @@ def test_the_source_finder_fits_with_its_options(field, monkeypatch, tmp_path):
     )
     if len(seen) < SOURCES or set(seen) != {expected}:
         raise AssertionError(f"{len(seen)} islands were fitted with {set(seen)}")
+
+
+# What does not depend on the sky coordinates, and so is the same in whichever
+# process an island is fitted
+PIXEL_QUANTITIES = [
+    "island",
+    "source",
+    "flags",
+    "peak_flux",
+    "err_peak_flux",
+    "background",
+    "local_rms",
+    "residual_mean",
+    "residual_std",
+]
+
+
+@pytest.fixture(scope="module")
+def processes():
+    """Two processes that are started as the program starts them"""
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(2, mp_context=context) as pool:
+        yield pool
+
+
+def all_islands(field):
+    return [make(field, island_data) for island_data in field.islands]
+
+
+def check_same(sources, expected, exactly):
+    """
+    The sources of each island are the expected ones: exactly, or as from a WCS
+    helper that was sent to another process, which changes the last digits of
+    the sky coordinates
+    """
+    if [len(s) for s in sources] != [len(s) for s in expected]:
+        raise AssertionError("not the same number of sources for each island")
+    for source, other in zip(sum(sources, []), sum(expected, [])):
+        if type(source) is not type(other):
+            raise AssertionError(f"a {type(source)} for a {type(other)}")
+        for name in source.names:
+            a, b = getattr(source, name), getattr(other, name)
+            if name == "uuid" or (a != a and b != b):
+                continue
+            # the position as text follows ra and dec
+            if isinstance(a, str) and not exactly:
+                continue
+            if exactly or name in PIXEL_QUANTITIES or isinstance(a, list):
+                same = a == b
+            else:
+                same = np.isclose(a, b, rtol=1e-6, atol=0)
+            if not same:
+                raise AssertionError(f"{name} is {a} and not {b}")
+
+
+def test_fit_batch(field):
+    """The sources of each island, in the order of the islands"""
+    islands = all_islands(field)
+    wcshelper = field.finder.wcshelper
+    sources = island_fit.fit_batch(islands, MEASURED, wcshelper)
+    expected = [island_fit.fit_island(i, MEASURED, wcshelper) for i in islands]
+    if len(sources) != SOURCES or [len(s) for s in sources] != [2] * SOURCES:
+        raise AssertionError("not a component and an island for every island")
+    check_same(sources, expected, exactly=True)
+    if [s[0].island for s in sources] != [i.number for i in islands]:
+        raise AssertionError("the sources are not in the order of the islands")
+
+
+def test_fit_batch_goes_on_after_a_model_that_is_not_finite(field, monkeypatch):
+    islands = all_islands(field)
+    fit_island = island_fit.fit_island
+
+    def failing(island, options, wcshelper):
+        if island.number == islands[1].number:
+            raise AegeanNaNModelError("a model that is not finite")
+        return fit_island(island, options, wcshelper)
+
+    monkeypatch.setattr(island_fit, "fit_island", failing)
+    sources = island_fit.fit_batch(islands, OPTIONS, field.finder.wcshelper)
+    if [len(s) for s in sources] != [1, 0] + [1] * (SOURCES - 2):
+        raise AssertionError(f"{[len(s) for s in sources]} sources for the islands")
+
+
+@pytest.mark.parametrize("batch", [1, 4, 100])
+def test_fit_islands_in_batches(field, batch):
+    """The batches do not change the sources or their order"""
+    islands = all_islands(field)
+    wcshelper = field.finder.wcshelper
+    done = []
+    sources = island_fit.fit_islands(
+        islands, MEASURED, wcshelper, batch=batch, progress=done.append
+    )
+    check_same(sources, island_fit.fit_batch(islands, MEASURED, wcshelper), True)
+    if sum(done) != SOURCES or len(done) != -(-SOURCES // batch):
+        raise AssertionError(f"the progress was {done} for batches of {batch}")
+
+
+def test_fit_islands_needs_a_batch_of_an_island_or_more(field):
+    with pytest.raises(ValueError):
+        island_fit.fit_islands([], OPTIONS, field.finder.wcshelper, batch=0)
+    if island_fit.fit_islands([], OPTIONS, field.finder.wcshelper) != []:
+        raise AssertionError("sources without islands")
+
+
+def test_fit_islands_with_threads(field):
+    """An executor in this process gives exactly the sources of no executor"""
+    islands = all_islands(field)
+    wcshelper = field.finder.wcshelper
+    done = []
+    with ThreadPoolExecutor(3) as threads:
+        sources = island_fit.fit_islands(
+            islands, MEASURED, wcshelper, threads, batch=2, progress=done.append
+        )
+    check_same(sources, island_fit.fit_batch(islands, MEASURED, wcshelper), True)
+    if done != [2, 2, 2, 2, 1]:
+        raise AssertionError(f"the progress was {done}")
+
+
+def test_fit_islands_with_processes(field, processes):
+    """
+    Other processes give the same sources, in the same order. What does not
+    depend on the sky coordinates is exactly the same
+    """
+    islands = all_islands(field)
+    wcshelper = field.finder.wcshelper
+    sources = island_fit.fit_islands(islands, MEASURED, wcshelper, processes, batch=2)
+    expected = island_fit.fit_batch(islands, MEASURED, wcshelper)
+    check_same(sources, expected, exactly=False)
+    check_pulls(field.sim, [s[0] for s in sources])
+
+
+def test_fit_islands_stops_at_an_error(field):
+    """An error in a batch is raised, and the batches after it are not waited for"""
+
+    class Failing(ThreadPoolExecutor):
+        def submit(self, fn, *args):
+            return super().submit(self.fail, *args)
+
+        @staticmethod
+        def fail(islands, options, wcshelper):
+            raise RuntimeError(f"a batch of {len(islands)} islands")
+
+    with Failing(1) as executor, pytest.raises(RuntimeError, match="a batch of 4"):
+        island_fit.fit_islands(
+            all_islands(field), OPTIONS, field.finder.wcshelper, executor, batch=4
+        )
