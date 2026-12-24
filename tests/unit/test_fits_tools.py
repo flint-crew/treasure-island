@@ -197,6 +197,12 @@ def test_load_image_band_cube_index(shape):
         fits_tools.load_image_band("cube.fits", cube_index=count)
 
 
+def test_load_image_band_refuses_five_axes():
+    """An image of more than four axes is not one that the loader knows how to read"""
+    with pytest.raises(Exception, match="Too many NAXIS: 5>4"):
+        fits_tools.load_image_band("tests/test_files/small_5D.fits")
+
+
 def test_load_image_band_hdu_index():
     return
 
