@@ -7,6 +7,13 @@ BANE_fft
 - **This changes the maps a little**, as other random numbers fill the clipped pixels: in the test image by about as much as another `--seed` does. Around sources that are nearly too large to be clipped they can change more. Without clipped pixels the maps are the same
 - `bane_round` takes the downsampled image, and no longer has the argument `step_size_pix`. `local_seed` returns its maps at every `step` pixels, and not at every pixel
 
+### December 23 2026
+
+Aegean
+- The islands of a blind search can be fitted by other processes. `SourceFinder.find_sources_in_image` has a new argument, `executor`, which takes a `concurrent.futures` executor, and the program has a new option, `--fitcores`, which makes a pool of that many processes. With 8 processes the fit of 3,600 islands takes a fifth of the time. A pool takes about 2 seconds to start, so it is of use for more than about 500 islands. Without the argument or the option nothing changes: the islands are fitted in one process, and no process is started that was not asked for. With an executor the sources are the same ones, and their measurements can differ in the last digits: the sky coordinates by up to 1e-7 of their value, and the fluxes by 1e-14
+- On a worker of dask, give `find_sources_in_image` the executor of dask, `client.get_executor()`. A worker cannot start processes, so `--fitcores` fits in one process there, with a warning. The tests now run the fit on a cluster of dask, for which `distributed` is in the dev group. The package does not need it
+- The help of `--blankout` no longer says that it only works with one core
+
 ### December 22 2026
 
 General

@@ -246,7 +246,7 @@ AegeanTools.source_finder.Region [from AegeanTools.regions]
 AegeanTools.source_finder.SimpleSource [from AegeanTools.models]
 AegeanTools.source_finder.SourceFinder [class] (**kwargs)
 AegeanTools.source_finder.SourceFinder.estimate_lmfit_parinfo (data, rmsimg, curve, innerclip, outerclip=, offsets=, max_summits=)
-AegeanTools.source_finder.SourceFinder.find_sources_in_image (filename, hdu_index=, outfile=, rms=, bkg=, max_summits=, innerclip=, outerclip=, cores=, rmsin=, bkgin=, beam=, doislandflux=, nopositive=, nonegative=, mask=, imgpsf=, blank=, docov=, cube_index=, progress=)
+AegeanTools.source_finder.SourceFinder.find_sources_in_image (filename, hdu_index=, outfile=, rms=, bkg=, max_summits=, innerclip=, outerclip=, cores=, rmsin=, bkgin=, beam=, doislandflux=, nopositive=, nonegative=, mask=, imgpsf=, blank=, docov=, cube_index=, progress=, executor=)
 AegeanTools.source_finder.SourceFinder.load_globals (filename, hdu_index=, bkgin=, rmsin=, beam=, verb=, rms=, bkg=, cores=, do_curve=, mask=, psf=, blank=, docov=, cube_index=)
 AegeanTools.source_finder.SourceFinder.priorized_fit_islands (filename, catalogue, hdu_index=, outfile=, bkgin=, rmsin=, cores=, rms=, bkg=, beam=, imgpsf=, catpsf=, stage=, ratio=, outerclip=, doregroup=, regroup_eps=, docov=, cube_index=, progress=)
 AegeanTools.source_finder.SourceFinder.result_to_components (result, model, island_data, isflags)
