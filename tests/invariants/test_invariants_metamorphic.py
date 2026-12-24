@@ -8,7 +8,9 @@ written, so they are compared to 1e-6 of it.
 
 from __future__ import annotations
 
+import multiprocessing
 import os
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pytest
@@ -16,6 +18,7 @@ from astropy.io import fits
 
 import simulate
 from AegeanTools import BANE
+from AegeanTools import source_finder as sf
 
 pytestmark = pytest.mark.invariant
 
@@ -141,6 +144,112 @@ def test_position_in_the_image(image):
     moved["CRPIX1"] += cols
     moved["CRPIX2"] += rows
     compare(reference, find(padded, moved))
+
+
+@pytest.fixture(scope="module")
+def processes():
+    """Two other processes, started as the program starts them"""
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(2, mp_context=context) as pool:
+        yield pool
+
+
+def test_executor(image, processes):
+    """Who fits the islands does not matter: other processes give the same sources"""
+    data, header, reference = image
+    compare(reference, find(data, header, executor=processes))
+
+
+FILES = "tests/test_files/"
+TEST_IMAGES = {
+    # a real image, with its islands and the negative sources
+    "real": dict(
+        filename=FILES + "1904-66_SIN.fits",
+        rmsin=FILES + "1904-66_SIN_rms.fits",
+        bkgin=FILES + "1904-66_SIN_bkg.fits",
+        doislandflux=True,
+        nonegative=False,
+    ),
+    # other options than those that a fit has if it is not told
+    "options": dict(
+        filename=FILES + "1904-66_SIN.fits",
+        rmsin=FILES + "1904-66_SIN_rms.fits",
+        bkgin=FILES + "1904-66_SIN_bkg.fits",
+        docov=False,
+        max_summits=1,
+        innerclip=6,
+        outerclip=3,
+    ),
+    # a map of the psf, which is sent to the other processes
+    "psf": dict(
+        filename=FILES + "synthetic_test.fits",
+        rmsin=FILES + "synthetic_test_rms.fits",
+        bkgin=FILES + "synthetic_test_bkg.fits",
+        imgpsf=FILES + "synthetic_test_psf.fits",
+    ),
+}
+
+
+def same_catalogue(reference, sources):
+    """
+    The sources are those of the reference, in the same order: a measurement to
+    TOLERANCE of its uncertainty, and what has none to TOLERANCE of its value
+    """
+    if len(reference) < 50:
+        raise AssertionError(f"only {len(reference)} sources were found")
+    if [(type(s), s.island, s.flags) for s in sources] != [
+        (type(s), s.island, s.flags) for s in reference
+    ]:
+        raise AssertionError(
+            f"the sources or their flags are not the same: {len(reference)} and {len(sources)}"
+        )
+    for ref, new in zip(reference, sources):
+        for name in ref.names:
+            a, b = getattr(ref, name), getattr(new, name)
+            # the position as text follows ra and dec
+            if name == "uuid" or isinstance(a, str):
+                continue
+            err = getattr(ref, "err_" + name, None)
+            if isinstance(a, list):
+                same = a == b
+            elif err is not None and err > 0:
+                same = abs(b - a) < TOLERANCE * err
+            else:
+                same = np.isclose(b, a, rtol=TOLERANCE, atol=1e-9, equal_nan=True)
+            if not same:
+                raise AssertionError(f"{name} of {ref!r}: {a} -> {b}")
+
+
+@pytest.mark.parametrize("name", sorted(TEST_IMAGES))
+def test_executor_on_a_test_image(name, processes):
+    options = dict(TEST_IMAGES[name], cores=1, progress=False)
+    reference = sf.SourceFinder().find_sources_in_image(**options)
+    sources = sf.SourceFinder().find_sources_in_image(**options, executor=processes)
+    same_catalogue(reference, sources)
+    if name == "options":
+        # or the options would not show in the catalogue
+        usual = dict(options, docov=True, max_summits=None, innerclip=5, outerclip=4)
+        default = sf.SourceFinder().find_sources_in_image(**usual)
+        if [s.peak_flux for s in default] == [s.peak_flux for s in reference]:
+            raise AssertionError("the options make no difference to the catalogue")
+
+
+def test_executor_blanks_the_pixels_of_the_islands(processes):
+    """
+    The islands are blanked after they are fitted, where without an executor
+    each is blanked before the next is fitted, and it is the same
+    """
+    options = dict(TEST_IMAGES["real"], cores=1, progress=False, blank=True)
+    one, other = sf.SourceFinder(), sf.SourceFinder()
+    reference = one.find_sources_in_image(**options)
+    sources = other.find_sources_in_image(**options, executor=processes)
+    same_catalogue(reference, sources)
+    if not np.array_equal(np.isnan(one.img), np.isnan(other.img)):
+        raise AssertionError("other pixels are blanked with an executor")
+    kept = sf.SourceFinder()
+    kept.find_sources_in_image(**dict(options, blank=False))
+    if np.isnan(other.img).sum() <= np.isnan(kept.img).sum():
+        raise AssertionError("no pixel was blanked, so this tests nothing")
 
 
 # The maps are 32 bit, and are compared with the noise as the background is near zero

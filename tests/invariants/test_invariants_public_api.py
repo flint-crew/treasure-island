@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import concurrent.futures
 import enum
 import importlib
 import inspect
@@ -201,6 +202,16 @@ def test_program_options(update_pinned, monkeypatch):
     pinning.check_lines(lines, "program_options", update_pinned)
 
 
+class Recording(concurrent.futures.ThreadPoolExecutor):
+    """Counts what it is given to do"""
+
+    batches = 0
+
+    def submit(self, *args, **kwargs):
+        self.batches += 1
+        return super().submit(*args, **kwargs)
+
+
 def test_methods_of_the_source_finder_are_steps_of_the_fit():
     """
     estimate_lmfit_parinfo and result_to_components are public methods, and a
@@ -242,6 +253,29 @@ def test_methods_of_the_source_finder_are_steps_of_the_fit():
         Counting().priorized_fit_islands(sim.filename, catalogue=found, **options)
         if calls != {"result_to_components": 4}:
             raise AssertionError(f"the priorized fit of 4 islands called {dict(calls)}")
+
+        # They are used with an executor too, which cannot be given them: the
+        # islands are then fitted here
+        calls.clear()
+        with Recording() as executor:
+            found = Counting().find_sources_in_image(
+                sim.filename, cores=1, executor=executor, **options
+            )
+        if len(found) != 4 or executor.batches != 0:
+            raise AssertionError(
+                f"{len(found)} sources, of {executor.batches} batches of the executor"
+            )
+        if calls != {"estimate_lmfit_parinfo": 4, "result_to_components": 4}:
+            raise AssertionError(f"with an executor the blind fit called {dict(calls)}")
+        # and the executor fits the islands of a source finder that has its own
+        with Recording() as executor:
+            found = sf.SourceFinder().find_sources_in_image(
+                sim.filename, cores=1, executor=executor, **options
+            )
+        if len(found) != 4 or executor.batches != 1:
+            raise AssertionError(
+                f"{len(found)} sources, of {executor.batches} batches of the executor"
+            )
 
         sources = NoGuess().find_sources_in_image(sim.filename, cores=1, **options)
         if len(sources) != 0:

@@ -1159,6 +1159,7 @@ class SourceFinder:
         docov=True,
         cube_index=None,
         progress=True,
+        executor=None,
     ):
         """
         Run the Aegean source finder.
@@ -1225,6 +1226,17 @@ class SourceFinder:
 
         progress : bool, Default=True
             Show a progress bar when fitting island groups
+
+        executor : :class:`concurrent.futures.Executor`
+            What fits the islands, in batches. A pool of 4 to 8 processes
+            takes a third to a fifth of the time for more than about 500
+            islands, and threads are of no use. On a worker of dask, which
+            cannot start processes, give the executor of dask. No executor is
+            made here: without one, the islands are fitted in this process,
+            one after the other. The sources are the same ones, and their
+            measurements can differ in the last digits. The islands are fitted
+            here as well if a subclass overrides estimate_lmfit_parinfo or
+            result_to_components, which cannot be given to an executor.
 
         Returns
         -------
@@ -1298,25 +1310,82 @@ class SourceFinder:
             island_data = IslandFittingData(isle_num, i, scalars, offsets, doislandflux)
             island_group.append(island_data)
 
+        # An executor fits with the functions of _island_fit. A subclass can
+        # replace the two methods that are the steps of the fit, and those
+        # cannot be given to another process
+        if executor is not None and (
+            type(self).estimate_lmfit_parinfo is not SourceFinder.estimate_lmfit_parinfo
+            or type(self).result_to_components is not SourceFinder.result_to_components
+        ):
+            logger.warning(
+                "estimate_lmfit_parinfo or result_to_components is overridden, "
+                "so the islands are fitted here and not by the executor"
+            )
+            executor = None
+
         # now fit all the islands
-        sources = []
+        fitted = []
         with tqdm(
             total=isle_num, desc="Fitting Islands:", disable=not progress
         ) as pbar:
-            for i in island_group:
-                try:
-                    pbar.update(1)
-                    srcs = self._fit_island(i)
-                except AegeanNaNModelError:
-                    continue
-                # update bar as each individual island is fit
-                for src in srcs:
-                    # ignore sources that we have been told to ignore
-                    if (src.peak_flux > 0 and nopositive) or (
-                        src.peak_flux < 0 and nonegative
-                    ):
+            if executor is None:
+                for i in island_group:
+                    try:
+                        # update bar as each individual island is fit
+                        pbar.update(1)
+                        fitted.append(self._fit_island(i))
+                    except AegeanNaNModelError:
                         continue
-                    sources.append(src)
+            else:
+                made = [
+                    _island_fit.make_island(
+                        i, self.img, self.bkgimg, self.rmsimg, self.wcshelper
+                    )
+                    for i in island_group
+                ]
+                # an island without a beam is not fitted
+                with_beam = [island for island in made if island is not None]
+                pbar.update(len(made) - len(with_beam))
+                options = _island_fit.FitOptions(
+                    innerclip=innerclip,
+                    outerclip=outerclip,
+                    max_summits=max_summits,
+                    docov=self.docov,
+                    dobias=self.dobias,
+                    doislandflux=doislandflux,
+                )
+                fitted = _island_fit.fit_islands(
+                    with_beam,
+                    options,
+                    self.wcshelper,
+                    executor=executor,
+                    progress=pbar.update,
+                )
+                # The islands are blanked once they are all fitted. The fit of
+                # an island does not depend on the others being blanked: only
+                # the pixels next to its own matter, and those are of no other
+                # island. An island without components is not blanked
+                if self.blank:
+                    for island, srcs in zip(with_beam, fitted):
+                        if srcs:
+                            _island_fit.blank_island(
+                                image=self.img,
+                                idata=island.data,
+                                rms=island.rms,
+                                outerclip=outerclip,
+                                xmin=island.xmin,
+                                ymin=island.ymin,
+                            )
+
+        sources = []
+        for srcs in fitted:
+            for src in srcs:
+                # ignore sources that we have been told to ignore
+                if (src.peak_flux > 0 and nopositive) or (
+                    src.peak_flux < 0 and nonegative
+                ):
+                    continue
+                sources.append(src)
 
         # Write the output to the output file
         if outfile:

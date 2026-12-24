@@ -29,6 +29,7 @@ To build a docker image, which uses the versions in `uv.lock`, use `./containers
 
 `pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
 
+The islands of an image are fitted one after the other unless more is asked for: `aegean --fitcores 8` fits them with 8 processes, which is of use for more than about 500 islands, and `SourceFinder.find_sources_in_image` takes an `executor` from `concurrent.futures` or from dask.
 
 ## Help
 Please see the [wiki pages](https://github.com/PaulHancock/Aegean/wiki) for some help and examples. If you have questions that are not answered in the wiki please feel free to email me. If you have found a bug or some inconsistency in the code please [submit a ticket](https://github.com/PaulHancock/Aegean/issues) (which will trigger an email to me) and I'll get right on it.
