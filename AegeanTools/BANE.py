@@ -541,6 +541,8 @@ def filter_cube(
             maps = filter_plane(data, step_size, box_size, cores, mask)
             for stream, image in zip(streams, maps):
                 stream.write(image)
+            # or this plane would still be in memory while the next is read
+            del data, maps, image
             # report up to 20 times
             if (plane + 1) * 20 // planes > plane * 20 // planes:
                 logger.info(f"plane {plane + 1} of {planes}")
