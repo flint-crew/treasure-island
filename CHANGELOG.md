@@ -1,3 +1,17 @@
+### December 24 2026
+
+BANE
+- **`BANE` on an image of more than one plane now measures every plane and writes cubes.** It measured plane 0 and wrote 2d images. The background and the noise have the shape of the input, and each plane is measured on its own, with the same grid and box. `--slice` gives the images of one plane, as before, and an input of one plane gives images as before, whatever axes it has. `--compress` on a cube is refused with an error: give `--slice` with it
+- In Python this is the new function `BANE.filter_cube`, which writes the two cubes and returns their names. `filter_image` is not changed, and measures the first plane when none is given. Both use the new `BANE.filter_plane`, which measures an image that is in memory
+- One plane is in memory at a time. The cubes are written under other names and renamed when they are complete, so a run that fails or is stopped leaves no cube that is partly written
+- Each plane of the cubes is identical to the maps of `--slice` for that plane. A cube of 8 planes of 4096 by 4096 pixels takes 11.8 s and 903 MB with 12 cores, where the 8 runs of `--slice` take 18.7 s, and 835 MB each
+- The cubes hold their values as 32 bit floats that are not scaled, so they have no `BSCALE`, `BZERO` or `BLANK`. The images of one plane are written as before
+- `--slice` counts the planes over all the axes beyond the first two, in the order that they lie in the file. It is the number that it was wherever it worked. It now reaches the planes of an image whose third axis is a stokes axis of length 1 and whose channels are along the fourth, which was an error above plane 0, and those of an image with two long axes. `fits_tools.plane_shape` and `fits_tools.plane_index` are the new functions that say which plane is which
+
+Aegean
+- **`aegean --slice` reads the plane of the same number from a background or noise map that is a cube.** It read plane 0 of the map whatever the slice was, with no warning. A map of one plane is used as before. A map that has neither one plane nor as many as the image is now refused with an error, where its plane 0 was used
+- `aegean --slice` counts the planes as BANE does. In Python, an image of more than two axes is read at its first plane when `cube_index` is not given, which stopped `SourceFinder.find_sources_in_image` and `fits_tools.load_image_band` with `IndexError: Illegal index None`
+
 ### December 23 2026
 
 Aegean

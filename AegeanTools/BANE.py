@@ -8,10 +8,12 @@ The function filter_image should be imported from elsewhere and run as is.
 from __future__ import annotations
 
 import copy
+import math
 import multiprocessing
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy.io import fits
@@ -19,8 +21,11 @@ from numba import njit
 
 from AegeanTools.logging import logger
 
-from . import __version__
+from . import __version__, fits_tools
 from .fits_tools import compress
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 __author__ = "Paul Hancock"
 
@@ -207,7 +212,8 @@ def load_plane(filename, shape, cube_index):
     shape : (int, int)
         The shape of the image.
     cube_index : int
-        The index into the 3rd dimension (if present).
+        The number of the plane, if the file has more than one. See
+        :func:`AegeanTools.fits_tools.plane_index` for how they are counted.
 
     Returns
     -------
@@ -217,25 +223,29 @@ def load_plane(filename, shape, cube_index):
     # astropy can't memmap files that have to be scaled (BSCALE/BZERO/BLANK). Using
     # a section means that only the plane we need is read from a cube
     with fits.open(filename, memmap=False) as hdus:
-        naxis = hdus[0].header["NAXIS"]
-        rows, cols = slice(0, shape[0]), slice(0, shape[1])
-        if naxis == 2:
-            data = hdus[0].section[rows, cols]
-        elif naxis == 3:
-            data = hdus[0].section[cube_index, rows, cols]
-        elif naxis == 4:
-            data = hdus[0].section[0, cube_index, rows, cols]
-        else:
+        header = hdus[0].header
+        naxis = header["NAXIS"]
+        if naxis > 4:
             logger.error(f"Too many NAXIS for me {naxis}")
             logger.error("fix your file to be more sane")
             raise Exception("Too many NAXIS")
+        rows, cols = slice(0, shape[0]), slice(0, shape[1])
+        data = hdus[0].section[
+            (*fits_tools.plane_index(header, cube_index), rows, cols)
+        ]
         # force float64 for consistency
         return np.array(data, dtype=np.float64)
 
 
-def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
+def filter_plane(
+    data: NDArray[np.float64],
+    step_size: tuple[int, int],
+    box_size: tuple[int, int],
+    cores: int,
+    domask: bool = True,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
     """
-    Calculate the background and noise images corresponding to the input file.
+    Calculate the background and noise images of an image that is in memory.
     The calculation is done via a box-car approach, at the points of a grid, and
     interpolated to all the pixels. The work is shared between threads, which is
     possible because the functions that do most of it are compiled by numba and
@@ -243,8 +253,9 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
 
     Parameters
     ----------
-    filename : str
-        Filename to be filtered.
+    data : 2d-array
+        The image, as float64. It is changed: the background is subtracted
+        from it.
 
     step_size : (int, int)
         Step size for the filter.
@@ -253,27 +264,17 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
         Box size for the filter.
 
     cores : int
-        Number of cores to use. If None then use all available.
-
-    shape : (int, int)
-        The shape of the image in the given file.
+        Number of threads to use.
 
     domask : bool
         True(Default) = copy data mask to output.
-
-    cube_index : int
-        For 3d data use this index into the third dimension. Default = 0
 
     Returns
     -------
     bkg, rms : numpy.ndarray
         The interpolated background and noise images.
     """
-    if cores is None:
-        cores = multiprocessing.cpu_count()
-    logger.info(f"using {cores} cores")
-
-    data = load_plane(filename, shape, cube_index)
+    shape = data.shape
     rows = np.array([*range(0, shape[0], step_size[0]), shape[0]])
     cols = np.array([*range(0, shape[1], step_size[1]), shape[1]])
     box_size = (int(box_size[0]), int(box_size[1]))
@@ -311,6 +312,48 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
         rms[mask] = np.nan
 
     return bkg.astype(np.float32), rms.astype(np.float32)
+
+
+def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
+    """
+    Calculate the background and noise images corresponding to the input file.
+    See :func:`AegeanTools.BANE.filter_plane`, which does the work once the
+    image has been read.
+
+    Parameters
+    ----------
+    filename : str
+        Filename to be filtered.
+
+    step_size : (int, int)
+        Step size for the filter.
+
+    box_size : (int, int)
+        Box size for the filter.
+
+    cores : int
+        Number of cores to use. If None then use all available.
+
+    shape : (int, int)
+        The shape of the image in the given file.
+
+    domask : bool
+        True(Default) = copy data mask to output.
+
+    cube_index : int
+        For 3d data use this index into the third dimension. Default = 0
+
+    Returns
+    -------
+    bkg, rms : numpy.ndarray
+        The interpolated background and noise images.
+    """
+    if cores is None:
+        cores = multiprocessing.cpu_count()
+    logger.info(f"using {cores} cores")
+
+    data = load_plane(filename, shape, cube_index)
+    return filter_plane(data, step_size, box_size, cores, domask)
 
 
 def filter_image(
@@ -373,21 +416,12 @@ def filter_image(
 
     header = fits.getheader(im_name)
     shape = (header["NAXIS2"], header["NAXIS1"])
-    naxis = header["NAXIS"]
-    if naxis > 2:
-        naxis3 = header["NAXIS3"]
-        if cube_index >= naxis3:
-            logger.error(
-                f"3rd dimension has len {naxis3} but index {cube_index} was passed"
-            )
-            return None
+    planes = math.prod(fits_tools.plane_shape(header))
+    if cube_index >= planes:
+        logger.error(f"The image has {planes} planes but index {cube_index} was passed")
+        return None
 
-    if step_size is None:
-        step_size = get_step_size(header)
-
-    if box_size is None:
-        # default to 6x the step size so we have ~ 30beams
-        box_size = (step_size[0] * 6, step_size[1] * 6)
+    step_size, box_size = _grid_and_box(header, step_size, box_size)
 
     if compressed:
         if not step_size[0] == step_size[1]:
@@ -435,9 +469,158 @@ def filter_image(
     return bkg, rms
 
 
+def filter_cube(
+    im_name: str,
+    out_base: str,
+    step_size: tuple[int, int] | None = None,
+    box_size: tuple[int, int] | None = None,
+    cores: int | None = None,
+    mask: bool = True,
+) -> tuple[str, str]:
+    """
+    Create background and noise images for every plane of an input image.
+    Each plane is measured as :func:`AegeanTools.BANE.filter_image` measures
+    it, with the same grid and box for them all. The results are written to
+    `outbase_bkg.fits` and `outbase_rms.fits`, which have the shape of the
+    input, so those of a cube are cubes.
+
+    One plane is in memory at a time. The files are written under other names
+    and are given their own when they are complete, so a run that fails leaves
+    no files that are only partly written.
+
+    Parameters
+    ----------
+    im_name : str
+        Image to filter.
+
+    out_base : str
+        The output filename base. Will be modified to make _bkg and _rms files.
+
+    step_size : (int,int)
+        Tuple of the x,y step size in pixels
+
+    box_size : (int,int)
+        The size of the box in pixels
+
+    cores : int
+        Number of CPU cores to use. Default = all available
+
+    mask : bool
+        Mask the output to contain np.nan wherever the input is nan or not
+        finite. Default = true
+
+    Returns
+    -------
+    bkg_out, rms_out : str
+        The names of the files that were written.
+    """
+    header = fits.getheader(im_name)
+    shape = (header["NAXIS2"], header["NAXIS1"])
+    planes = math.prod(fits_tools.plane_shape(header))
+    step_size, box_size = _grid_and_box(header, step_size, box_size)
+    if cores is None:
+        cores = multiprocessing.cpu_count()
+
+    logger.info(f"using grid_size {step_size}, box_size {box_size}")
+    logger.info(f"on {planes} planes of shape {shape}")
+    logger.info(f"using {cores} cores")
+
+    out_header = _cube_header(header)
+    names = [f"{os.path.expanduser(out_base)}_{kind}.fits" for kind in ("bkg", "rms")]
+    partial = [name + ".part" for name in names]
+    streams: list[fits.StreamingHDU] = []
+    try:
+        for name in partial:
+            # a stream is added to a file that exists, so there must be none
+            if os.path.exists(name):
+                os.remove(name)
+            streams.append(fits.StreamingHDU(name, out_header))
+
+        for plane in range(planes):
+            data = load_plane(im_name, shape, plane)
+            maps = filter_plane(data, step_size, box_size, cores, mask)
+            for stream, image in zip(streams, maps):
+                stream.write(image)
+            # or this plane would still be in memory while the next is read
+            del data, maps, image
+            # report up to 20 times
+            if (plane + 1) * 20 // planes > plane * 20 // planes:
+                logger.info(f"plane {plane + 1} of {planes}")
+
+        for stream in streams:
+            stream.close()
+        for name, final in zip(partial, names):
+            os.replace(name, final)
+            logger.info(f"Wrote {final}")
+    finally:
+        for stream in streams:
+            stream.close()
+        for name in partial:
+            if os.path.exists(name):
+                os.remove(name)
+
+    return names[0], names[1]
+
+
 ###
 # Helper functions
 ###
+def _grid_and_box(
+    header: fits.Header,
+    step_size: tuple[int, int] | None,
+    box_size: tuple[int, int] | None,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """
+    The grid and the box to measure an image with, where they are not given.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    step_size, box_size : (int, int) or None
+        Those that were asked for.
+
+    Returns
+    -------
+    step_size, box_size : (int, int)
+        Those to use.
+    """
+    if step_size is None:
+        step_size = get_step_size(header)
+    if box_size is None:
+        # default to 6x the step size so we have ~ 30beams
+        box_size = (step_size[0] * 6, step_size[1] * 6)
+    return step_size, box_size
+
+
+def _cube_header(header: fits.Header) -> fits.Header:
+    """
+    The header for maps that have the shape of the image they are made from,
+    and hold 32 bit floats that are not scaled.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    Returns
+    -------
+    header : :class:`astropy.io.fits.Header`
+        A header for its maps.
+    """
+    out = header.copy()
+    out["BITPIX"] = -32
+    # the values are written as they are, and a float is blank when it is nan
+    for scaling in ("BSCALE", "BZERO", "BLANK"):
+        out.remove(scaling, ignore_missing=True)
+    # these are sums over the image, which the maps would not add up to
+    for checksum in ("CHECKSUM", "DATASUM"):
+        out.remove(checksum, ignore_missing=True)
+    out["HISTORY"] = f"BANE {__version__}"
+    return out
+
+
 def get_step_size(header):
     """
     Determine the grid spacing for BANE operation.

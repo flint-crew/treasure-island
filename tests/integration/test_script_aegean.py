@@ -142,6 +142,49 @@ def test_fitcores(monkeypatch):
             raise AssertionError(f"{name} is not the same with 2 processes")
 
 
+def test_a_slice_of_a_cube_with_the_cubes_of_BANE(monkeypatch):
+    """
+    BANE on a cube and then aegean on a slice of it: the maps that are found
+    are cubes, and the catalogue is that of the plane as an image with its maps
+    """
+    import numpy as np
+    from astropy.io import fits
+    from astropy.table import Table
+
+    from AegeanTools.CLI import BANE
+
+    image, header = fits.getdata(image_SIN), fits.getheader(image_SIN)
+    # the planes differ by a little, so that the maps of the wrong plane give
+    # another catalogue and not one island of everything
+    planes = np.array([image * (1 + k / 20) for k in range(3)], dtype=np.float32)
+    fits.writeto("cube.fits", planes, header)
+    fits.writeto("plane.fits", planes[2], header)
+    for name in ("cube", "plane"):
+        monkeypatch.setattr(sys, "argv", ["BANE", f"{name}.fits", "--cores", "2"])
+        if BANE.main() != 0:
+            raise AssertionError("BANE failed")
+    if fits.getdata("cube_rms.fits").shape != planes.shape:
+        raise AssertionError("the maps of the cube are not cubes")
+
+    for name, more in (("cube", ["--slice", "2"]), ("plane", [])):
+        arguments = [f"{name}.fits", "--autoload", "--table", f"{name}.fits", *more]
+        monkeypatch.setattr(sys, "argv", ["aegean", *arguments])
+        if aegean.main() != 0:
+            raise AssertionError("aegean failed")
+    one, two = Table.read("plane_comp.fits"), Table.read("cube_comp.fits")
+    if len(one) < 50 or len(one) != len(two):
+        raise AssertionError(f"{len(one)} and {len(two)} sources")
+    for name in one.colnames:
+        if name == "uuid":
+            continue
+        if one[name].dtype.kind == "f":
+            same = np.array_equal(one[name], two[name], equal_nan=True)
+        else:
+            same = list(one[name]) == list(two[name])
+        if not same:
+            raise AssertionError(f"{name} is not the same for the slice of the cube")
+
+
 def test_fitcores_stays_at_one_with_debug(monkeypatch):
     """The other processes would log on their own, so --debug fits here"""
     from AegeanTools import _island_fit

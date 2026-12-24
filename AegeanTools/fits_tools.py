@@ -6,6 +6,8 @@ A module for fits file utility functions.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from astropy.io import fits
 from scipy.interpolate import RegularGridInterpolator
@@ -254,6 +256,62 @@ def write_fits(data, header, file_name):
     return
 
 
+def plane_shape(header: fits.Header) -> tuple[int, ...]:
+    """
+    The lengths of the axes that an image has beyond its first two, in the
+    order that numpy has them, which is the last axis of the file first.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    Returns
+    -------
+    shape : tuple of int
+        Empty for a 2d image, and ``(NAXIS4, NAXIS3)`` for one of four axes.
+        The product of these is the number of planes in the image.
+    """
+    return tuple(int(header[f"NAXIS{n}"]) for n in range(int(header["NAXIS"]), 2, -1))
+
+
+def plane_index(header: fits.Header, plane: int | None) -> tuple[int, ...]:
+    """
+    Where a plane of an image is, in the axes beyond its first two. Followed
+    by the rows and the columns, this is the index of the plane in the data.
+
+    The planes are counted in the order that they lie in the file: along the
+    third axis, and then along the fourth. For a cube this is the index along
+    its third axis.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    plane : int or None
+        The number of the plane. A negative number counts back from the last
+        plane, and None is the first plane.
+
+    Returns
+    -------
+    index : tuple of int
+        One index for each of the lengths that
+        :func:`AegeanTools.fits_tools.plane_shape` gives.
+
+    Raises
+    ------
+    IndexError
+        If the image has no such plane.
+    """
+    shape = plane_shape(header)
+    count = math.prod(shape)
+    number = 0 if plane is None else int(plane)
+    if not -count <= number < count:
+        raise IndexError(f"There is no plane {plane} in an image of {count} planes")
+    return tuple(int(i) for i in np.unravel_index(number % count, shape))
+
+
 def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
     """
     Load a subset of an image from a given filename.
@@ -266,6 +324,14 @@ def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
     band : (int, int)
         (this band, total bands)
         Default (0,1)
+
+    hdu_index : int
+        The HDU of the file that has the image. Default 0.
+
+    cube_index : int or None
+        The number of the plane to load, if the image has more than one. See
+        :func:`AegeanTools.fits_tools.plane_index` for how they are counted.
+        Default 0.
 
     returns
     -------
@@ -296,19 +362,13 @@ def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
 
     # Figure out how many axes are in the datafile
     NAXIS = header["NAXIS"]
+    if NAXIS > 4:
+        raise Exception(f"Too many NAXIS: {NAXIS}>4")
+    plane = plane_index(header, cube_index)
     with fits.open(filename, memmap=True, do_not_scale_image_data=True) as a:
-        if NAXIS == 2:
-            data = a[hdu_index].section[row_min:row_max, 0 : header["NAXIS1"]]
-        elif NAXIS == 3:
-            data = a[hdu_index].section[
-                cube_index, row_min:row_max, 0 : header["NAXIS1"]
-            ]
-        elif NAXIS == 4:
-            data = a[hdu_index].section[
-                0, cube_index, row_min:row_max, 0 : header["NAXIS1"]
-            ]
-        else:
-            raise Exception(f"Too many NAXIS: {NAXIS}>4")
+        data = a[hdu_index].section[
+            (*plane, slice(row_min, row_max), slice(0, header["NAXIS1"]))
+        ]
     if "BSCALE" in header:
         data *= header["BSCALE"]
     # adjust the header to match the data shape

@@ -3,12 +3,14 @@
 # standard imports
 from __future__ import annotations
 
+import math
 import multiprocessing
 import os
 
 import configargparse
+from astropy.io import fits
 
-from AegeanTools import BANE, __citation__, __version__
+from AegeanTools import BANE, __citation__, __version__, fits_tools
 from AegeanTools.logging import logger, logging
 
 __author__ = "Paul Hancock"
@@ -52,10 +54,12 @@ def main():
         "--slice",
         dest="cube_index",
         type=int,
-        default=0,
+        default=None,
         help="If the input data is a cube, then this slice "
         "will determine the array index of the image "
-        "which will be processed by BANE",
+        "which will be processed by BANE, and the outputs are "
+        "images of that slice. Default: every slice of a cube is "
+        "processed, and the outputs are cubes.",
     )
     group1.add_argument(
         "--nomask",
@@ -79,7 +83,7 @@ def main():
         dest="compress",
         action="store_true",
         default=False,
-        help="Produce a compressed output file.",
+        help="Produce a compressed output file. A cube needs --slice for this.",
     )
     group1.add_argument(
         "--cite",
@@ -126,6 +130,23 @@ def main():
             logger.error(f"{bkgout} and {rmsout} exist and you said noclobber")
             logger.error("Not running")
             return 1
+
+    # an image of more than one plane gives maps of them all, unless one is chosen
+    planes = math.prod(fits_tools.plane_shape(fits.getheader(options.image)))
+    if options.cube_index is None and planes > 1:
+        if options.compress:
+            logger.error(f"{options.image} has {planes} planes, and only the maps")
+            logger.error("of one plane can be compressed. Choose it with --slice")
+            return 1
+        BANE.filter_cube(
+            im_name=options.image,
+            out_base=options.out_base,
+            step_size=options.step_size,
+            box_size=options.box_size,
+            cores=options.cores,
+            mask=options.mask,
+        )
+        return 0
 
     BANE.filter_image(
         im_name=options.image,

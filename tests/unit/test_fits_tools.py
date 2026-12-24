@@ -10,6 +10,7 @@ __author__ = "Paul Hancock"
 import os
 
 import numpy as np
+import pytest
 from astropy.io import fits
 
 from AegeanTools import fits_tools
@@ -170,12 +171,78 @@ def test_load_image_band_multi_bands():
     return
 
 
-def test_load_image_band_cube_index():
-    return
+@pytest.mark.parametrize("shape", [(4,), (1, 4), (4, 1), (2, 3)])
+def test_load_image_band_cube_index(shape):
+    """The plane that is loaded is the one of that number, as they lie in the file"""
+    count = int(np.prod(shape))
+    # each plane holds its own number
+    data = np.arange(count).reshape(*shape, 1, 1) * np.ones((6, 7))
+    hdu = fits.PrimaryHDU(data.astype(np.float32))
+    hdu.header["CRPIX2"] = 1.0
+    hdu.writeto("cube.fits")
+    for plane in range(count):
+        for index in (plane, plane - count):
+            loaded, _ = fits_tools.load_image_band("cube.fits", cube_index=index)
+            if loaded.shape != (6, 7) or not np.all(loaded == plane):
+                raise AssertionError(f"plane {index} was not loaded")
+        # and so is a band of it
+        loaded, _ = fits_tools.load_image_band("cube.fits", (1, 2), cube_index=plane)
+        if loaded.shape != (3, 7) or not np.all(loaded == plane):
+            raise AssertionError(f"a band of plane {plane} was not loaded")
+    # the first plane is the one to use when none is asked for
+    loaded, _ = fits_tools.load_image_band("cube.fits", cube_index=None)
+    if not np.all(loaded == 0):
+        raise AssertionError("the first plane was not loaded")
+    with pytest.raises(IndexError):
+        fits_tools.load_image_band("cube.fits", cube_index=count)
+
+
+def test_load_image_band_refuses_five_axes():
+    """An image of more than four axes is not one that the loader knows how to read"""
+    with pytest.raises(Exception, match="Too many NAXIS: 5>4"):
+        fits_tools.load_image_band("tests/test_files/small_5D.fits")
 
 
 def test_load_image_band_hdu_index():
     return
+
+
+def test_planes_of_a_2d_image():
+    """An image of two axes has one plane, and no index before its rows"""
+    header = fits.PrimaryHDU(np.zeros((5, 7))).header
+    if fits_tools.plane_shape(header) != ():
+        raise AssertionError("a 2d image has no axes beyond the image")
+    for plane in (0, None, -1):
+        if fits_tools.plane_index(header, plane) != ():
+            raise AssertionError(f"plane {plane} of a 2d image has an index")
+    with pytest.raises(IndexError):
+        fits_tools.plane_index(header, 1)
+
+
+@pytest.mark.parametrize("shape", [(4,), (1, 4), (4, 1), (2, 3)])
+def test_planes_are_counted_as_they_lie_in_the_file(shape):
+    """
+    Plane k is the k-th image of the file, whichever of the axes beyond the
+    first two it is along
+    """
+    count = int(np.prod(shape))
+    # each plane holds its own number
+    data = np.arange(count).reshape(*shape, 1, 1) * np.ones((5, 7))
+    header = fits.PrimaryHDU(data).header
+    if fits_tools.plane_shape(header) != shape:
+        raise AssertionError(f"{fits_tools.plane_shape(header)} is not {shape}")
+    for plane in range(count):
+        index = fits_tools.plane_index(header, plane)
+        if not np.all(data[index] == plane):
+            raise AssertionError(f"plane {plane} is not at {index}")
+        # counting back from the last plane
+        if fits_tools.plane_index(header, plane - count) != index:
+            raise AssertionError(f"plane {plane - count} is not plane {plane}")
+    if fits_tools.plane_index(header, None) != fits_tools.plane_index(header, 0):
+        raise AssertionError("None is not the first plane")
+    for missing in (count, -count - 1):
+        with pytest.raises(IndexError):
+            fits_tools.plane_index(header, missing)
 
 
 if __name__ == "__main__":

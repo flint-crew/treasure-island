@@ -29,6 +29,8 @@ To build a docker image, which uses the versions in `uv.lock`, use `./containers
 
 `pip install AegeanTools` and the `paulhancock/aegean` docker image are the original version, without the changes in this fork.
 
+`BANE` on a cube measures every plane and writes the background and the noise as cubes, and `aegean --slice` reads the plane of the same number from them. `BANE --slice` gives the images of one plane.
+
 The islands of an image are fitted one after the other unless more is asked for: `aegean --fitcores 8` fits them with 8 processes, which is of use for more than about 500 islands, and `SourceFinder.find_sources_in_image` takes an `executor` from `concurrent.futures` or from dask.
 
 ## Help
