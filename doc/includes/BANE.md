@@ -57,14 +57,16 @@ Configuration Options:
                         The [x,y] size of the box over which the rms/bkg is calculated. Default = 5*grid.
   --cores CORES         Number of cores to use. Default = all available.
   --slice CUBE_INDEX    If the input data is a cube, then this slice will determine the array index of the image which
-                        will be processed by BANE
+                        will be processed by BANE, and the outputs are images of that slice. Default: every slice of a
+                        cube is processed, and the outputs are cubes.
   --nomask              Don't mask the output array [default = mask]
   --noclobber           Don't run if output files already exist. Default is to run+overwrite.
   --debug               debug mode, default=False
-  --compress            Produce a compressed output file.
+  --compress            Produce a compressed output file. A cube needs --slice for this.
   --cite                Show citation information.
 ```
 
 ## Description of options
 * `--compress`: This option causes the output files to be very small. This compression is done by writing a fits image without any interpolation. Files that are produced in this way have extra keys in their fits header, which are recognized by Aegean. When compressed files are loaded by aegean they are interpolated (expanded) to their normal sizes.
 * `--nomask`: By default BANE will mask the output image to have the same masked pixels as the input image. This means that nan/blank pixels in the input image will be nan in the output image. This doesn't happen if `--compress` is selected.
+* `--slice`: An input with more than one plane, such as a cube of channels, gives a background cube and a noise cube that have the shape of the input. Each plane is measured on its own, with the same grid and box, and one plane is in memory at a time. With `--slice` only that plane is measured, and the outputs are 2d images. The planes are counted from zero, in the order that they lie in the file.
