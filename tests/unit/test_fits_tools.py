@@ -171,8 +171,30 @@ def test_load_image_band_multi_bands():
     return
 
 
-def test_load_image_band_cube_index():
-    return
+@pytest.mark.parametrize("shape", [(4,), (1, 4), (4, 1), (2, 3)])
+def test_load_image_band_cube_index(shape):
+    """The plane that is loaded is the one of that number, as they lie in the file"""
+    count = int(np.prod(shape))
+    # each plane holds its own number
+    data = np.arange(count).reshape(*shape, 1, 1) * np.ones((6, 7))
+    hdu = fits.PrimaryHDU(data.astype(np.float32))
+    hdu.header["CRPIX2"] = 1.0
+    hdu.writeto("cube.fits")
+    for plane in range(count):
+        for index in (plane, plane - count):
+            loaded, _ = fits_tools.load_image_band("cube.fits", cube_index=index)
+            if loaded.shape != (6, 7) or not np.all(loaded == plane):
+                raise AssertionError(f"plane {index} was not loaded")
+        # and so is a band of it
+        loaded, _ = fits_tools.load_image_band("cube.fits", (1, 2), cube_index=plane)
+        if loaded.shape != (3, 7) or not np.all(loaded == plane):
+            raise AssertionError(f"a band of plane {plane} was not loaded")
+    # the first plane is the one to use when none is asked for
+    loaded, _ = fits_tools.load_image_band("cube.fits", cube_index=None)
+    if not np.all(loaded == 0):
+        raise AssertionError("the first plane was not loaded")
+    with pytest.raises(IndexError):
+        fits_tools.load_image_band("cube.fits", cube_index=count)
 
 
 def test_load_image_band_hdu_index():

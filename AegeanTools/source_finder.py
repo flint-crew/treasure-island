@@ -6,15 +6,17 @@ The Aegean source finding program.
 from __future__ import annotations
 
 import copy
+import math
 import multiprocessing
 import os
 
 import lmfit
 import numpy as np
+from astropy.io import fits
 from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
 from tqdm import tqdm
 
-from . import __version__, _island_fit, cluster, flags
+from . import __version__, _island_fit, cluster, fits_tools, flags
 from ._island_fit import CC2FHWM as CC2FHWM
 from ._island_fit import FWHM2CC as FWHM2CC
 from .angle_tools import bear as bear
@@ -760,6 +762,10 @@ class SourceFinder:
         Load a fits file (bkg/rms/curve) and make sure that
         it is the same shape as the main image.
 
+        A file with as many planes as the main image has, such as the cubes
+        that BANE makes from a cube, is read at the plane of the main image
+        that is being used.
+
         Parameters
         ----------
         image : :class:`numpy.ndarray`
@@ -773,8 +779,8 @@ class SourceFinder:
         aux : :class:`numpy.ndarray`
           The loaded image.
         """
-
-        auximg, _ = load_image_band(auxfile)
+        plane = _plane_of_map(self.header, fits.getheader(auxfile), self.cube_index)
+        auximg, _ = load_image_band(auxfile, cube_index=plane)
 
         if auximg.shape != image.shape:
             logger.error(f"file {auxfile} is not the same size as the image map")
@@ -1669,6 +1675,51 @@ def theta_limit(theta):
     while theta > np.pi / 2:
         theta -= np.pi
     return theta
+
+
+def _plane_of_map(
+    image_header: fits.Header | None, map_header: fits.Header, cube_index: int | None
+) -> int | None:
+    """
+    Which plane of a background or noise map goes with the plane of the image
+    that is being used.
+
+    Parameters
+    ----------
+    image_header : :class:`astropy.io.fits.Header` or None
+        The header of the image, if one has been loaded.
+
+    map_header : :class:`astropy.io.fits.Header`
+        The header of the map.
+
+    cube_index : int or None
+        The plane of the image that is being used.
+
+    Returns
+    -------
+    plane : int or None
+        The first plane of a map that has only one, which is a map of the plane
+        that is being used. The plane of the image, for a map that has as many
+        planes as the image.
+
+    Raises
+    ------
+    AegeanError
+        If the map has some other number of planes, as there is then no saying
+        which of them is meant.
+    """
+    planes = math.prod(fits_tools.plane_shape(map_header))
+    if planes == 1:
+        return 0
+    wanted = 1
+    if image_header is not None:
+        wanted = math.prod(fits_tools.plane_shape(image_header))
+    if planes != wanted:
+        raise AegeanError(
+            f"A map of {planes} planes was given for an image of {wanted}. "
+            "Give a map of one plane, or of as many as the image has"
+        )
+    return cube_index
 
 
 def get_aux_files(basename):

@@ -325,6 +325,14 @@ def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
         (this band, total bands)
         Default (0,1)
 
+    hdu_index : int
+        The HDU of the file that has the image. Default 0.
+
+    cube_index : int or None
+        The number of the plane to load, if the image has more than one. See
+        :func:`AegeanTools.fits_tools.plane_index` for how they are counted.
+        Default 0.
+
     returns
     -------
     data, header : :class:`numpy.ndarray`, :class:`astropy.io.fits.header.Header`
@@ -354,19 +362,13 @@ def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
 
     # Figure out how many axes are in the datafile
     NAXIS = header["NAXIS"]
+    if NAXIS > 4:
+        raise Exception(f"Too many NAXIS: {NAXIS}>4")
+    plane = plane_index(header, cube_index)
     with fits.open(filename, memmap=True, do_not_scale_image_data=True) as a:
-        if NAXIS == 2:
-            data = a[hdu_index].section[row_min:row_max, 0 : header["NAXIS1"]]
-        elif NAXIS == 3:
-            data = a[hdu_index].section[
-                cube_index, row_min:row_max, 0 : header["NAXIS1"]
-            ]
-        elif NAXIS == 4:
-            data = a[hdu_index].section[
-                0, cube_index, row_min:row_max, 0 : header["NAXIS1"]
-            ]
-        else:
-            raise Exception(f"Too many NAXIS: {NAXIS}>4")
+        data = a[hdu_index].section[
+            (*plane, slice(row_min, row_max), slice(0, header["NAXIS1"]))
+        ]
     if "BSCALE" in header:
         data *= header["BSCALE"]
     # adjust the header to match the data shape
