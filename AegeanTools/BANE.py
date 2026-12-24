@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy.io import fits
@@ -21,6 +22,9 @@ from AegeanTools.logging import logger
 
 from . import __version__
 from .fits_tools import compress
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 __author__ = "Paul Hancock"
 
@@ -233,9 +237,15 @@ def load_plane(filename, shape, cube_index):
         return np.array(data, dtype=np.float64)
 
 
-def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
+def filter_plane(
+    data: NDArray[np.float64],
+    step_size: tuple[int, int],
+    box_size: tuple[int, int],
+    cores: int,
+    domask: bool = True,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
     """
-    Calculate the background and noise images corresponding to the input file.
+    Calculate the background and noise images of an image that is in memory.
     The calculation is done via a box-car approach, at the points of a grid, and
     interpolated to all the pixels. The work is shared between threads, which is
     possible because the functions that do most of it are compiled by numba and
@@ -243,8 +253,9 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
 
     Parameters
     ----------
-    filename : str
-        Filename to be filtered.
+    data : 2d-array
+        The image, as float64. It is changed: the background is subtracted
+        from it.
 
     step_size : (int, int)
         Step size for the filter.
@@ -253,27 +264,17 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
         Box size for the filter.
 
     cores : int
-        Number of cores to use. If None then use all available.
-
-    shape : (int, int)
-        The shape of the image in the given file.
+        Number of threads to use.
 
     domask : bool
         True(Default) = copy data mask to output.
-
-    cube_index : int
-        For 3d data use this index into the third dimension. Default = 0
 
     Returns
     -------
     bkg, rms : numpy.ndarray
         The interpolated background and noise images.
     """
-    if cores is None:
-        cores = multiprocessing.cpu_count()
-    logger.info(f"using {cores} cores")
-
-    data = load_plane(filename, shape, cube_index)
+    shape = data.shape
     rows = np.array([*range(0, shape[0], step_size[0]), shape[0]])
     cols = np.array([*range(0, shape[1], step_size[1]), shape[1]])
     box_size = (int(box_size[0]), int(box_size[1]))
@@ -311,6 +312,48 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
         rms[mask] = np.nan
 
     return bkg.astype(np.float32), rms.astype(np.float32)
+
+
+def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
+    """
+    Calculate the background and noise images corresponding to the input file.
+    See :func:`AegeanTools.BANE.filter_plane`, which does the work once the
+    image has been read.
+
+    Parameters
+    ----------
+    filename : str
+        Filename to be filtered.
+
+    step_size : (int, int)
+        Step size for the filter.
+
+    box_size : (int, int)
+        Box size for the filter.
+
+    cores : int
+        Number of cores to use. If None then use all available.
+
+    shape : (int, int)
+        The shape of the image in the given file.
+
+    domask : bool
+        True(Default) = copy data mask to output.
+
+    cube_index : int
+        For 3d data use this index into the third dimension. Default = 0
+
+    Returns
+    -------
+    bkg, rms : numpy.ndarray
+        The interpolated background and noise images.
+    """
+    if cores is None:
+        cores = multiprocessing.cpu_count()
+    logger.info(f"using {cores} cores")
+
+    data = load_plane(filename, shape, cube_index)
+    return filter_plane(data, step_size, box_size, cores, domask)
 
 
 def filter_image(

@@ -7,6 +7,7 @@ AegeanTools.BANE.clip_points (start, stop, data, rows, cols, box_size, stat, val
 AegeanTools.BANE.compress [from AegeanTools.fits_tools]
 AegeanTools.BANE.filter_grid (filename, step_size, box_size, cores, shape, domask=, cube_index=)
 AegeanTools.BANE.filter_image (im_name, out_base, step_size=, box_size=, twopass=, cores=, mask=, compressed=, cube_index=)
+AegeanTools.BANE.filter_plane (data, step_size, box_size, cores, domask=)
 AegeanTools.BANE.get_step_size (header)
 AegeanTools.BANE.interpolate_rows (start, stop, vals, rows, cols, image)
 AegeanTools.BANE.load_plane (filename, shape, cube_index)
