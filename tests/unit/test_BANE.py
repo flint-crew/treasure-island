@@ -156,6 +156,43 @@ def test_slice():
         raise AssertionError("BANE didn't die safely with cube_index=3")
 
 
+# the axes beyond the image, as numpy has them: a cube, a cube with a stokes
+# axis before and after its channels, and two stokes of three channels
+LAYOUTS = [(3,), (1, 3), (3, 1), (2, 3)]
+
+
+def make_cube(shape):
+    """Make a cube whose planes differ in noise, background and blank pixels"""
+    image = make_image(60, 70)
+    planes = [np.roll(image, 5 * k, axis=1) * (k + 1) + 3 * k for k in range(6)]
+    count = int(np.prod(shape))
+    return np.array(planes[:count], dtype=np.float32).reshape(*shape, 60, 70)
+
+
+@pytest.mark.parametrize("shape", LAYOUTS)
+def test_slice_counts_planes_over_all_the_axes(shape):
+    """
+    The slice is the number of the plane as the planes lie in the file,
+    whichever of the axes beyond the image they are along
+    """
+    cube = make_cube(shape)
+    fits.writeto("cube.fits", cube)
+    planes = cube.reshape(-1, 60, 70)
+    for index, plane in enumerate(planes):
+        fits.writeto("plane.fits", plane, overwrite=True)
+        expected = BANE.filter_image("plane.fits", None, (8, 8), (40, 40), cores=2)
+        found = BANE.filter_image(
+            "cube.fits", None, (8, 8), (40, 40), cores=2, cube_index=index
+        )
+        if found is None:
+            raise AssertionError(f"plane {index} was not measured")
+        if not np.array_equal(found, expected, equal_nan=True):
+            raise AssertionError(f"the maps are wrong for plane {index}")
+    # there is no plane after the last
+    if BANE.filter_image("cube.fits", None, cube_index=len(planes)) is not None:
+        raise AssertionError("a plane beyond the last was measured")
+
+
 def test_compressed_maps():
     """The compressed files must contain the values of the maps at the grid points"""
     fname = "tests/test_files/1904-66_SIN.fits"

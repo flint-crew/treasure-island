@@ -139,6 +139,8 @@ AegeanTools.fits_tools.expand (datafile, outfile=)
 AegeanTools.fits_tools.is_compressed (header)
 AegeanTools.fits_tools.load_file_or_hdu (filename)
 AegeanTools.fits_tools.load_image_band (filename, band=, hdu_index=, cube_index=)
+AegeanTools.fits_tools.plane_index (header, plane)
+AegeanTools.fits_tools.plane_shape (header)
 AegeanTools.fits_tools.write_fits (data, header, file_name)
 AegeanTools.fitting.AegeanNaNModelError [from AegeanTools.exceptions]
 AegeanTools.fitting.Bmatrix (C)

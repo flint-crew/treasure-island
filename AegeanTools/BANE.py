@@ -8,6 +8,7 @@ The function filter_image should be imported from elsewhere and run as is.
 from __future__ import annotations
 
 import copy
+import math
 import multiprocessing
 import os
 import sys
@@ -20,7 +21,7 @@ from numba import njit
 
 from AegeanTools.logging import logger
 
-from . import __version__
+from . import __version__, fits_tools
 from .fits_tools import compress
 
 if TYPE_CHECKING:
@@ -211,7 +212,8 @@ def load_plane(filename, shape, cube_index):
     shape : (int, int)
         The shape of the image.
     cube_index : int
-        The index into the 3rd dimension (if present).
+        The number of the plane, if the file has more than one. See
+        :func:`AegeanTools.fits_tools.plane_index` for how they are counted.
 
     Returns
     -------
@@ -221,18 +223,16 @@ def load_plane(filename, shape, cube_index):
     # astropy can't memmap files that have to be scaled (BSCALE/BZERO/BLANK). Using
     # a section means that only the plane we need is read from a cube
     with fits.open(filename, memmap=False) as hdus:
-        naxis = hdus[0].header["NAXIS"]
-        rows, cols = slice(0, shape[0]), slice(0, shape[1])
-        if naxis == 2:
-            data = hdus[0].section[rows, cols]
-        elif naxis == 3:
-            data = hdus[0].section[cube_index, rows, cols]
-        elif naxis == 4:
-            data = hdus[0].section[0, cube_index, rows, cols]
-        else:
+        header = hdus[0].header
+        naxis = header["NAXIS"]
+        if naxis > 4:
             logger.error(f"Too many NAXIS for me {naxis}")
             logger.error("fix your file to be more sane")
             raise Exception("Too many NAXIS")
+        rows, cols = slice(0, shape[0]), slice(0, shape[1])
+        data = hdus[0].section[
+            (*fits_tools.plane_index(header, cube_index), rows, cols)
+        ]
         # force float64 for consistency
         return np.array(data, dtype=np.float64)
 
@@ -416,14 +416,10 @@ def filter_image(
 
     header = fits.getheader(im_name)
     shape = (header["NAXIS2"], header["NAXIS1"])
-    naxis = header["NAXIS"]
-    if naxis > 2:
-        naxis3 = header["NAXIS3"]
-        if cube_index >= naxis3:
-            logger.error(
-                f"3rd dimension has len {naxis3} but index {cube_index} was passed"
-            )
-            return None
+    planes = math.prod(fits_tools.plane_shape(header))
+    if cube_index >= planes:
+        logger.error(f"The image has {planes} planes but index {cube_index} was passed")
+        return None
 
     if step_size is None:
         step_size = get_step_size(header)

@@ -6,6 +6,8 @@ A module for fits file utility functions.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from astropy.io import fits
 from scipy.interpolate import RegularGridInterpolator
@@ -252,6 +254,62 @@ def write_fits(data, header, file_name):
     hdulist.writeto(file_name, overwrite=True)
     logger.info(f"Wrote {file_name}")
     return
+
+
+def plane_shape(header: fits.Header) -> tuple[int, ...]:
+    """
+    The lengths of the axes that an image has beyond its first two, in the
+    order that numpy has them, which is the last axis of the file first.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    Returns
+    -------
+    shape : tuple of int
+        Empty for a 2d image, and ``(NAXIS4, NAXIS3)`` for one of four axes.
+        The product of these is the number of planes in the image.
+    """
+    return tuple(int(header[f"NAXIS{n}"]) for n in range(int(header["NAXIS"]), 2, -1))
+
+
+def plane_index(header: fits.Header, plane: int | None) -> tuple[int, ...]:
+    """
+    Where a plane of an image is, in the axes beyond its first two. Followed
+    by the rows and the columns, this is the index of the plane in the data.
+
+    The planes are counted in the order that they lie in the file: along the
+    third axis, and then along the fourth. For a cube this is the index along
+    its third axis.
+
+    Parameters
+    ----------
+    header : :class:`astropy.io.fits.Header`
+        The header of the image.
+
+    plane : int or None
+        The number of the plane. A negative number counts back from the last
+        plane, and None is the first plane.
+
+    Returns
+    -------
+    index : tuple of int
+        One index for each of the lengths that
+        :func:`AegeanTools.fits_tools.plane_shape` gives.
+
+    Raises
+    ------
+    IndexError
+        If the image has no such plane.
+    """
+    shape = plane_shape(header)
+    count = math.prod(shape)
+    number = 0 if plane is None else int(plane)
+    if not -count <= number < count:
+        raise IndexError(f"There is no plane {plane} in an image of {count} planes")
+    return tuple(int(i) for i in np.unravel_index(number % count, shape))
 
 
 def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
