@@ -260,6 +260,17 @@ def test_cube_maps_keep_the_header_of_the_image():
             raise AssertionError(f"the header of {name} is not that of the cube")
 
 
+def test_cube_maps_do_not_keep_the_checksum_of_the_image():
+    """The sums of the pixels of the image are not those of its maps"""
+    fits.PrimaryHDU(make_cube((3,))).writeto("cube.fits", checksum=True)
+    if "CHECKSUM" not in fits.getheader("cube.fits"):
+        raise AssertionError("the cube has no checksum to keep")
+    for name in BANE.filter_cube("cube.fits", "out", (8, 8), (40, 40), cores=2):
+        header = fits.getheader(name)
+        if "CHECKSUM" in header or "DATASUM" in header:
+            raise AssertionError(f"{name} has the checksum of the image")
+
+
 def test_cube_with_a_blank_plane():
     """A plane with no pixels gives blank maps and leaves the other planes alone"""
     cube = make_cube((3,))

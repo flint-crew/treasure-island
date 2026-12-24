@@ -614,6 +614,9 @@ def _cube_header(header: fits.Header) -> fits.Header:
     # the values are written as they are, and a float is blank when it is nan
     for scaling in ("BSCALE", "BZERO", "BLANK"):
         out.remove(scaling, ignore_missing=True)
+    # these are sums over the image, which the maps would not add up to
+    for checksum in ("CHECKSUM", "DATASUM"):
+        out.remove(checksum, ignore_missing=True)
     out["HISTORY"] = f"BANE {__version__}"
     return out
 
