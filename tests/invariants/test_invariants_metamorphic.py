@@ -366,6 +366,20 @@ def test_maps_that_are_cubes_are_read_at_the_plane_of_the_image(cube_maps, index
             raise AssertionError(f"the planes of {kind} do not differ")
 
 
+@pytest.mark.parametrize("name", ["1904-66_SIN_3d.fits", "small_4D.fits"])
+def test_the_first_plane_is_searched_when_no_slice_is_given(name):
+    """An image of more than two axes does not need a slice to be searched"""
+    options = dict(filename=FILES + name, cores=1, progress=False)
+    reference = sf.SourceFinder().find_sources_in_image(**options, cube_index=0)
+    sources = sf.SourceFinder().find_sources_in_image(**options)
+    if len(reference) < 2:
+        raise AssertionError(f"only {len(reference)} sources were found")
+    for attribute in ("ra", "dec", "peak_flux", "local_rms", "flags"):
+        found = [getattr(s, attribute) for s in sources]
+        if found != [getattr(s, attribute) for s in reference]:
+            raise AssertionError(f"{attribute} is not that of the first plane")
+
+
 def test_maps_of_another_number_of_planes_are_refused(cube_maps):
     """
     There is no saying which plane of a map is meant when it has neither one
