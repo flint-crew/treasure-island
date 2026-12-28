@@ -19,7 +19,7 @@ import math
 import numpy as np
 
 
-def ra2dec(ra):
+def ra2dec(ra: str) -> float:
     """
     Convert sexegessimal RA string into a float in degrees.
 
@@ -38,7 +38,7 @@ def ra2dec(ra):
     return dec2dec(ra) * 15
 
 
-def dec2dec(dec):
+def dec2dec(dec: str) -> float:
     """
     Convert sexegessimal RA string into a float in degrees.
 
@@ -62,7 +62,7 @@ def dec2dec(dec):
     return float(d[0]) + float(d[1]) / 60.0 + float(d[2]) / 3600.0
 
 
-def dec2dms(x):
+def dec2dms(x: float) -> str:
     """
     Convert decimal degrees into a sexagessimal string in degrees.
 
@@ -90,7 +90,7 @@ def dec2dms(x):
     return f"{sign}{d:02d}:{m:02d}:{s:05.2f}"
 
 
-def dec2hms(x):
+def dec2hms(x: float) -> str:
     """
     Convert decimal degrees into a sexagessimal string in hours.
 
@@ -121,7 +121,7 @@ def dec2hms(x):
 # The following functions are explained at
 # http://www.movable-type.co.uk/scripts/latlong.html phi ~ lat ~ Dec lambda ~
 # lon ~ RA
-def gcd(ra1, dec1, ra2, dec2):
+def gcd(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     """
     Calculate the great circle distance between to points using the haversine
     formula [1]_.
@@ -159,7 +159,7 @@ def gcd(ra1, dec1, ra2, dec2):
     return sep
 
 
-def bear(ra1, dec1, ra2, dec2):
+def bear(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     """
     Calculate the bearing of point 2 from point 1 along a great circle. The
     bearing is East of North and is in [0, 360), whereas position angle is also
@@ -184,7 +184,7 @@ def bear(ra1, dec1, ra2, dec2):
     return np.degrees(np.arctan2(y, x))
 
 
-def translate(ra, dec, r, theta):
+def translate(ra: float, dec: float, r: float, theta: float) -> tuple[float, float]:
     """
     Translate a given point a distance r in the (initial) direction theta,
     along a  great circle.
@@ -214,7 +214,7 @@ def translate(ra, dec, r, theta):
     return ra_out, dec_out
 
 
-def dist_rhumb(ra1, dec1, ra2, dec2):
+def dist_rhumb(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     """
     Calculate the Rhumb line distance between two points [1]_.
     A Rhumb line between two points is one which follows a constant bearing.
@@ -251,7 +251,7 @@ def dist_rhumb(ra1, dec1, ra2, dec2):
     return np.degrees(dist)
 
 
-def bear_rhumb(ra1, dec1, ra2, dec2):
+def bear_rhumb(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     """
     Calculate the bearing of point 2 from point 1 along a Rhumb line. The
     bearing is East of North and is in [0, 360), whereas position angle is also
@@ -280,7 +280,9 @@ def bear_rhumb(ra1, dec1, ra2, dec2):
     return np.degrees(theta)
 
 
-def translate_rhumb(ra, dec, r, theta):
+def translate_rhumb(
+    ra: float, dec: float, r: float, theta: float
+) -> tuple[float, float]:
     """
     Translate a given point a distance r in the (initial) direction theta,
     along a Rhumb line.

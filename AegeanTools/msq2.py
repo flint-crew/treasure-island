@@ -7,8 +7,10 @@ The desired output is a set of regions / contours.
 from __future__ import annotations
 
 from copy import copy
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 __author__ = "Paul Hancock"
 
@@ -26,7 +28,7 @@ class MarchingSquares:
     LEFT = 0b0100
     RIGHT = 0b1000
 
-    def __init__(self, data):
+    def __init__(self, data: NDArray[Any]) -> None:
         self.prev = self.NOWHERE
         self.next = self.NOWHERE
         self.data = np.nan_to_num(data)  # set all the nan values to be zero
@@ -34,7 +36,7 @@ class MarchingSquares:
         self.perimeter = self.do_march()
         return
 
-    def find_start_point(self):
+    def find_start_point(self) -> tuple[int, int] | None:
         """
         Find the first location in our array that is not empty
         """
@@ -42,8 +44,9 @@ class MarchingSquares:
             for j, _ in enumerate(row):
                 if self.data[i, j] != 0:  # or not np.isfinite(self.data[i,j]):
                     return i, j
+        return None
 
-    def step(self, x, y):
+    def step(self, x: int, y: int) -> None:
         """
         Move from the current location to the next
 
@@ -92,7 +95,7 @@ class MarchingSquares:
             self.next = self.NOWHERE
         return
 
-    def solid(self, x, y):
+    def solid(self, x: int, y: int) -> bool:
         """
         Determine whether the pixel x,y is nonzero
 
@@ -112,7 +115,7 @@ class MarchingSquares:
             return False
         return True
 
-    def walk_perimeter(self, startx, starty):
+    def walk_perimeter(self, startx: int, starty: int) -> list[tuple[int, int]]:
         """
         Starting at a point on the perimeter of a region, 'walk' the perimeter
         to return to the starting point. Record the path taken.
@@ -158,7 +161,7 @@ class MarchingSquares:
                 break
         return points
 
-    def do_march(self):
+    def do_march(self) -> list[tuple[int, int]]:
         """
         March about and trace the outline of our object
 
@@ -167,11 +170,13 @@ class MarchingSquares:
         perimeter : list
             The pixels on the perimeter of the region [[x1, y1], ...]
         """
-        x, y = self.find_start_point()
-        perimeter = self.walk_perimeter(x, y)
+        start = self.find_start_point()
+        if start is None:
+            raise TypeError("There are no non-zero pixels to march around")
+        perimeter = self.walk_perimeter(*start)
         return perimeter
 
-    def _blank_within(self, perimeter):
+    def _blank_within(self, perimeter: list[tuple[int, int]]) -> None:
         """
         Blank all the pixels within the given perimeter.
 
@@ -206,7 +211,7 @@ class MarchingSquares:
 
         return
 
-    def do_march_all(self):
+    def do_march_all(self) -> list[list[tuple[int, int]]]:
         """
         Recursive march in the case that we have a fragmented shape.
 

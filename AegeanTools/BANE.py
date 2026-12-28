@@ -11,11 +11,14 @@ import copy
 import multiprocessing
 import os
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import numpy as np
 from astropy.io import fits
 from numba import njit
+from numpy.typing import ArrayLike, NDArray
 
 from AegeanTools.logging import logger
 
@@ -27,7 +30,16 @@ __author__ = "Paul Hancock"
 
 # NaNs have to be compared correctly, so only some of the fastmath options are safe
 @njit(nogil=True, fastmath={"reassoc", "nsz", "contract"})
-def clip_box(data, r_min, r_max, c_min, c_max, lo, hi, reps):
+def clip_box(
+    data: NDArray[np.float64],
+    r_min: int,
+    r_max: int,
+    c_min: int,
+    c_max: int,
+    lo: float,
+    hi: float,
+    reps: int,
+) -> tuple[float, float]:
     """
     Perform sigma clipping on the pixels within a box, ignoring non finite
     values. See :func:`AegeanTools.BANE.sigmaclip`.
@@ -94,7 +106,9 @@ def clip_box(data, r_min, r_max, c_min, c_max, lo, hi, reps):
     return mean, std
 
 
-def sigmaclip(arr, lo, hi, reps=10):
+def sigmaclip(
+    arr: ArrayLike, lo: float, hi: float, reps: int = 10
+) -> tuple[float, float]:
     """
     Perform sigma clipping on an array, ignoring non finite values.
 
@@ -131,7 +145,16 @@ def sigmaclip(arr, lo, hi, reps=10):
 
 
 @njit(nogil=True)
-def clip_points(start, stop, data, rows, cols, box_size, stat, vals):
+def clip_points(
+    start: int,
+    stop: int,
+    data: NDArray[np.float64],
+    rows: NDArray[np.integer[Any]],
+    cols: NDArray[np.integer[Any]],
+    box_size: tuple[int, int],
+    stat: int,
+    vals: NDArray[np.float64],
+) -> None:
     """
     Sigma clip the boxes around some of the points of a grid.
 
@@ -165,7 +188,14 @@ def clip_points(start, stop, data, rows, cols, box_size, stat, vals):
 
 
 @njit(nogil=True)
-def interpolate_rows(start, stop, vals, rows, cols, image):
+def interpolate_rows(
+    start: int,
+    stop: int,
+    vals: NDArray[np.float64],
+    rows: NDArray[np.integer[Any]],
+    cols: NDArray[np.integer[Any]],
+    image: NDArray[np.float64],
+) -> None:
     """
     Linear interpolation from a grid to some of the rows of an image.
 
@@ -196,7 +226,9 @@ def interpolate_rows(start, stop, vals, rows, cols, image):
                 )
 
 
-def load_plane(filename, shape, cube_index):
+def load_plane(
+    filename: str, shape: tuple[int, int], cube_index: int
+) -> NDArray[np.float64]:
     """
     Load a 2d image from a file that may be a cube.
 
@@ -233,7 +265,15 @@ def load_plane(filename, shape, cube_index):
         return np.array(data, dtype=np.float64)
 
 
-def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_index=0):
+def filter_grid(
+    filename: str,
+    step_size: tuple[int, int],
+    box_size: tuple[int, int],
+    cores: int | None,
+    shape: tuple[int, int],
+    domask: bool = True,
+    cube_index: int = 0,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
     """
     Calculate the background and noise images corresponding to the input file.
     The calculation is done via a box-car approach, at the points of a grid, and
@@ -278,7 +318,7 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
     cols = np.array([*range(0, shape[1], step_size[1]), shape[1]])
     box_size = (int(box_size[0]), int(box_size[1]))
 
-    def run(func, size, *args):
+    def run(func: Callable[..., None], size: int, *args: Any) -> None:
         """Call func for all of range(size), in small parts that share the threads"""
         edges = np.linspace(0, size, min(size, 16 * cores) + 1).astype(int)
         parts = pool.map(
@@ -287,7 +327,7 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
         # wait for all the parts, this also raises any errors
         list(parts)
 
-    def measure(stat):
+    def measure(stat: int) -> NDArray[np.float64]:
         """Make a map of the mean (stat=0) or std (stat=1)"""
         vals = np.empty((len(rows), len(cols)))
         run(clip_points, vals.size, data, rows, cols, box_size, stat, vals)
@@ -314,16 +354,16 @@ def filter_grid(filename, step_size, box_size, cores, shape, domask=True, cube_i
 
 
 def filter_image(
-    im_name,
-    out_base,
-    step_size=None,
-    box_size=None,
-    twopass=False,  # Deprecated
-    cores=None,
-    mask=True,
-    compressed=False,
-    cube_index=None,
-):
+    im_name: str,
+    out_base: str | None,
+    step_size: tuple[int, int] | None = None,
+    box_size: tuple[int, int] | None = None,
+    twopass: bool = False,  # Deprecated
+    cores: int | None = None,
+    mask: bool = True,
+    compressed: bool = False,
+    cube_index: int | None = None,
+) -> tuple[NDArray[np.float32], NDArray[np.float32]] | None:
     """
     Create a background and noise image from an input image. Resulting images
     are written to `outbase_bkg.fits` and `outbase_rms.fits`
@@ -438,7 +478,7 @@ def filter_image(
 ###
 # Helper functions
 ###
-def get_step_size(header):
+def get_step_size(header: fits.Header) -> tuple[int, int]:
     """
     Determine the grid spacing for BANE operation.
 
@@ -478,11 +518,10 @@ def get_step_size(header):
         logger.info("BMAJ and/or BMIN not in fits header.")
         logger.info("Assuming 4 pix/beam, so we have step_size = 16 pixels")
         step_size = 16
-    step_size = (step_size, step_size)
-    return step_size
+    return (step_size, step_size)
 
 
-def write_fits(data, header, file_name):
+def write_fits(data: NDArray[Any], header: fits.Header, file_name: str) -> None:
     """
     Combine data and a fits header to write a fits file.
 

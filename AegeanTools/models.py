@@ -7,8 +7,11 @@ Different types of sources that Aegean is able to fit
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable, Iterator, Sequence
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 __author__ = "Paul Hancock"
 
@@ -63,7 +66,7 @@ class SimpleSource:
         + "{0.err_peak_flux: 8.6f} {0.a:5.2f} {0.b:5.2f} "
         + "{0.pa:6.1f} {0.flags:07b}"
     )
-    names = [
+    names: list[str] = [
         "background",
         "local_rms",
         "ra",
@@ -79,7 +82,7 @@ class SimpleSource:
     ]
     galactic = False
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.background = np.nan
         self.local_rms = np.nan
         self.ra = np.nan
@@ -93,7 +96,7 @@ class SimpleSource:
         self.pa = np.nan
         self.uuid = str(uuid.uuid4())
 
-    def _sanitise(self):
+    def _sanitise(self) -> None:
         """
         Convert attributes of type npumpy.float32 to numpy.float64 so that
         they will print properly.
@@ -103,14 +106,14 @@ class SimpleSource:
             if isinstance(self.__dict__[k], np.float32):
                 self.__dict__[k] = np.float64(self.__dict__[k])
 
-    def __str__(self):
+    def __str__(self) -> str:
         self._sanitise()
         return self.formatter.format(self)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()
 
-    def as_list(self):
+    def as_list(self) -> list[Any]:
         """
         Return an *ordered* list of the source attributes
         """
@@ -227,7 +230,7 @@ class IslandSource(SimpleSource):
         "uuid",
     ]
 
-    def __init__(self):
+    def __init__(self) -> None:
         SimpleSource.__init__(self)
         self.island = 0  # island number
         # background = None # local background zero point
@@ -249,43 +252,43 @@ class IslandSource(SimpleSource):
         self.components = np.nan
         self.eta = np.nan
         # not included in 'names' and thus not included in most output
-        self.extent = np.nan
-        self.contour = []
-        self.max_angular_size_anchors = []
+        self.extent: list[int] | float = np.nan
+        self.contour: list[tuple[int, int]] = []
+        self.max_angular_size_anchors: list[int] = []
         # the ra/dec of all the non masked pixels in this island.
-        self.pix_mask = []
+        self.pix_mask: list[tuple[int, int]] = []
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"({self.island:d})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: Any) -> bool:
         if hasattr(other, "island"):
             return self.island == other.island
         else:
             return False
 
-    def __ne__(self, other):
+    def __ne__(self, other: Any) -> bool:
         if hasattr(other, "island"):
             return self.island != other.island
         else:
             return True
 
-    def __lt__(self, other):
+    def __lt__(self, other: Any) -> bool:
         if hasattr(other, "island"):
             return self.island < other.island
         else:
             return True
 
-    def __le__(self, other):
+    def __le__(self, other: Any) -> bool:
         return self.__lt__(other) or self.__eq__(other)
 
-    def __gt__(self, other):
+    def __gt__(self, other: Any) -> bool:
         if hasattr(other, "island"):
             return self.island > other.island
         else:
             return False
 
-    def __ge__(self, other):
+    def __ge__(self, other: Any) -> bool:
         return self.__gt__(other) or self.__eq__(other)
 
 
@@ -395,7 +398,7 @@ class ComponentSource(SimpleSource):
         "psf_pa",
     ]
 
-    def __init__(self):
+    def __init__(self) -> None:
         SimpleSource.__init__(self)
         self.island = 0  # island number
         self.source = 0  # source number
@@ -425,28 +428,28 @@ class ComponentSource(SimpleSource):
         self.psf_b = np.nan
         self.psf_pa = np.nan
 
-    def __str__(self):
+    def __str__(self) -> str:
         self._sanitise()
         return self.formatter.format(self)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"({self.island:d},{self.source:d})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: Any) -> bool:
         if self.island != other.island:
             return False
         if not hasattr(other, "source"):
             return False
         return self.source == other.source
 
-    def __ne__(self, other):
+    def __ne__(self, other: Any) -> bool:
         if self.island != other.island:
             return True
         if not hasattr(other, "source"):
             return True
         return self.source != other.source
 
-    def __lt__(self, other):
+    def __lt__(self, other: Any) -> bool:
         if not hasattr(other, "island"):
             return True
         # Islands are always less than components
@@ -456,8 +459,9 @@ class ComponentSource(SimpleSource):
             return True
         if self.island == other.island:
             return self.source < other.source
+        return False
 
-    def __le__(self, other):
+    def __le__(self, other: Any) -> bool:
         if not hasattr(other, "island"):
             return True
         # Islands are always less than components
@@ -467,8 +471,9 @@ class ComponentSource(SimpleSource):
             return True
         if self.island == other.island:
             return self.source <= other.source
+        return False
 
-    def __gt__(self, other):
+    def __gt__(self, other: Any) -> bool:
         if not hasattr(other, "island"):
             return False
         # Islands are always less than components
@@ -478,8 +483,9 @@ class ComponentSource(SimpleSource):
             return True
         if self.island == other.island:
             return self.source > other.source
+        return False
 
-    def __ge__(self, other):
+    def __ge__(self, other: Any) -> bool:
         if not hasattr(other, "island"):
             return False
         # Islands are always less than components
@@ -489,6 +495,7 @@ class ComponentSource(SimpleSource):
             return True
         if self.island == other.island:
             return self.source >= other.source
+        return False
 
 
 class PixelIsland:
@@ -508,14 +515,14 @@ class PixelIsland:
         A mask that represents the island within the bounding box.
     """
 
-    def __init__(self, dim=2):
+    def __init__(self, dim: int = 2) -> None:
         self.dim = dim
         self.bounding_box = np.zeros((self.dim, 2), dtype=np.int32)
-        self.mask = None
+        self.mask: NDArray[Any] | None = None
         self.partial = False
         return
 
-    def set_mask(self, data):
+    def set_mask(self, data: NDArray[Any]) -> None:
         """
 
         Parameters
@@ -531,7 +538,7 @@ class PixelIsland:
         self.mask = data
         return
 
-    def calc_bounding_box(self, data, offsets):
+    def calc_bounding_box(self, data: NDArray[Any], offsets: Sequence[int]) -> None:
         """
         Compute the bounding box for a data cube of dimension dim. The bounding
         box will be the smallest nd-cube that bounds the non-zero entries of
@@ -590,10 +597,16 @@ class IslandFittingData:
     """
 
     def __init__(
-        self, isle_num=0, i=None, scalars=None, offsets=(0, 0, 1, 1), doislandflux=False
-    ):
+        self,
+        isle_num: int = 0,
+        i: NDArray[np.floating[Any]] | None = None,
+        scalars: tuple[float, float | None, int | None] | None = None,
+        offsets: tuple[int, int, int, int] = (0, 0, 1, 1),
+        doislandflux: bool = False,
+    ) -> None:
         self.isle_num = isle_num
-        self.i = i
+        # an island always has its pixels: None is only the default
+        self.i: NDArray[np.floating[Any]] = i  # type: ignore[assignment]
         self.scalars = scalars
         self.offsets = offsets
         self.doislandflux = doislandflux
@@ -612,12 +625,14 @@ class DummyLM:
         False - the fitting has failed.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.residual = [np.nan, np.nan]
         self.success = False
 
 
-def classify_catalog(catalog):
+def classify_catalog(
+    catalog: Iterable[object],
+) -> tuple[list[ComponentSource], list[IslandSource], list[SimpleSource]]:
     """
     Look at a list of sources and split them according to their class.
 
@@ -652,7 +667,9 @@ def classify_catalog(catalog):
     return components, islands, simples
 
 
-def island_itergen(catalog):
+def island_itergen(
+    catalog: Iterable[ComponentSource],
+) -> Iterator[list[ComponentSource]]:
     """
     Iterate over a catalog of sources, and return an island worth of sources at
     a time. Yields a list of components, one island at a time

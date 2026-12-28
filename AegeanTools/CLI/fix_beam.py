@@ -11,12 +11,15 @@ __institute__ = "Shanghai Astronomical Observatory"
 
 import argparse
 import sys
+from collections.abc import Sequence
+
+from astropy.io import fits
 
 from AegeanTools.fits_tools import load_file_or_hdu
 from AegeanTools.wcs_helpers import fix_aips_header
 
 
-def search_beam(hdulist):
+def search_beam(hdulist: fits.HDUList) -> bool:
     """
     Will search the beam info from the HISTORY
     :param hdulist:
@@ -32,7 +35,7 @@ def search_beam(hdulist):
         return False
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
     """
     Command line entry point for fix_beam
     :param argv: list of arguments, or None to use sys.argv

@@ -6,8 +6,11 @@ A module for fits file utility functions.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 from astropy.io import fits
+from numpy.typing import NDArray
 from scipy.interpolate import RegularGridInterpolator
 
 from AegeanTools.logging import logger
@@ -18,7 +21,7 @@ __author__ = "Paul Hancock"
 __date__ = "2022-11-29"
 
 
-def load_file_or_hdu(filename):
+def load_file_or_hdu(filename: str | fits.HDUList) -> fits.HDUList:
     """
     Load a file from disk and return an HDUList
     If filename is already an HDUList return that instead
@@ -39,7 +42,9 @@ def load_file_or_hdu(filename):
     return hdulist
 
 
-def compress(datafile, factor, outfile=None):
+def compress(
+    datafile: str | fits.HDUList, factor: int, outfile: str | None = None
+) -> fits.HDUList | None:
     """
     Compress a file using decimation.
 
@@ -126,7 +131,7 @@ def compress(datafile, factor, outfile=None):
     return hdulist
 
 
-def is_compressed(header):
+def is_compressed(header: fits.Header | dict[str, Any]) -> bool:
     """
     Check a fits header (or dict) for a set of keywords which indicate
     that the data have been compressed with BANE.
@@ -147,7 +152,9 @@ def is_compressed(header):
     )
 
 
-def expand(datafile, outfile=None):
+def expand(
+    datafile: str | fits.HDUList, outfile: str | None = None
+) -> fits.HDUList | None:
     """
     Expand and interpolate the given data file using the given method.
     Datafile can be a filename or an HDUList
@@ -227,7 +234,7 @@ def expand(datafile, outfile=None):
     return hdulist
 
 
-def write_fits(data, header, file_name):
+def write_fits(data: NDArray[Any], header: fits.Header, file_name: str) -> None:
     """
     Combine data and a fits header to write a fits file.
 
@@ -254,7 +261,12 @@ def write_fits(data, header, file_name):
     return
 
 
-def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
+def load_image_band(
+    filename: str,
+    band: tuple[int, int] = (0, 1),
+    hdu_index: int = 0,
+    cube_index: int = 0,
+) -> tuple[NDArray[Any], fits.Header]:
     """
     Load a subset of an image from a given filename.
     The subset is controlled using the band, which is (this band, total bands)
@@ -286,13 +298,16 @@ def load_image_band(filename, band=(0, 1), hdu_index=0, cube_index=0):
 
     if compressed:
         hdulist = expand(filename)
+        if hdulist is None:
+            raise AegeanError(f"Cannot expand the compressed file {filename}")
         header = hdulist[0].header
+        expanded = hdulist[0].data
 
     row_min = int(header["NAXIS2"] / band[1] * (band[0]))
     row_max = int(header["NAXIS2"] / band[1] * (band[0] + 1))
 
     if compressed:
-        return hdulist[0].data[row_min:row_max, :], header
+        return expanded[row_min:row_max, :], header
 
     # Figure out how many axes are in the datafile
     NAXIS = header["NAXIS"]

@@ -6,9 +6,12 @@ Provide fitting routines and helper functions to Aegean
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import lmfit
 import numpy as np
+from numpy.typing import NDArray
 from scipy.linalg import eigh, inv
 
 from AegeanTools.logging import logger
@@ -17,12 +20,17 @@ from . import flags
 from .angle_tools import bear, gcd
 from .exceptions import AegeanNaNModelError
 
+# Only for the annotations: these are not names of this module
+if TYPE_CHECKING:
+    from .models import ComponentSource
+    from .wcs_helpers import WCSHelper
+
 # don't freak out if numba isn't installed
 try:
     from numba import njit
 except ImportError:
 
-    def njit(f):  # type: ignore[no-redef]
+    def njit(f: Any) -> Any:  # type: ignore[no-redef]
         return f
 
 
@@ -31,10 +39,23 @@ __author__ = "Paul Hancock"
 # ERR_MASK is used to indicate that the err_x value can't be determined
 ERR_MASK = -1.0
 
+# One coordinate or an array of them. The integers of numpy are not floats to a
+# type checker, so they are named.
+Coord = float | np.number[Any] | NDArray[Any]
+
 
 # Modelling and fitting functions
 @njit
-def elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta):
+def elliptical_gaussian(
+    x: Coord,
+    y: Coord,
+    amp: Coord,
+    xo: float,
+    yo: float,
+    sx: float,
+    sy: float,
+    theta: float,
+) -> Any:
     """
     Generate a model 2d Gaussian with the given parameters.
     Evaluate this model at the given locations x,y.
@@ -74,8 +95,19 @@ def elliptical_gaussian(x, y, amp, xo, yo, sx, sy, theta):
 
 
 def elliptical_gaussian_with_alpha(
-    x, y, v, amp, xo, yo, vo, sx, sy, theta, alpha, beta=None
-):
+    x: Coord,
+    y: Coord,
+    v: Coord,
+    amp: float,
+    xo: float,
+    yo: float,
+    vo: float,
+    sx: float,
+    sy: float,
+    theta: float,
+    alpha: float,
+    beta: float | None = None,
+) -> Any:
     """
     Generate a model 2d Gaussian with spectral terms.
     Evaluate this model at the given locations x,y,dv.
@@ -108,7 +140,7 @@ def elliptical_gaussian_with_alpha(
     data : numeric or array-like
         Gaussian function evaluated at the x,y locations.
     """
-    exponent = alpha
+    exponent: Coord = alpha
     if beta is not None:
         exponent += beta * np.log10(v / vo)
     snu = amp * (v / vo) ** (exponent)
@@ -116,7 +148,9 @@ def elliptical_gaussian_with_alpha(
     return gauss
 
 
-def Cmatrix(x, y, sx, sy, theta):
+def Cmatrix(
+    x: NDArray[Any], y: NDArray[Any], sx: float, sy: float, theta: float
+) -> NDArray[np.float64]:
     """
     Construct a correlation matrix corresponding to the data.
     The matrix assumes a gaussian correlation function.
@@ -142,7 +176,7 @@ def Cmatrix(x, y, sx, sy, theta):
     return C
 
 
-def Bmatrix(C):
+def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     """
     Calculate a matrix which is effectively the square root of the
     correlation matrix C
@@ -168,7 +202,9 @@ def Bmatrix(C):
     return B
 
 
-def jacobian(pars, x, y):
+def jacobian(
+    pars: lmfit.Parameters, x: NDArray[Any], y: NDArray[Any]
+) -> NDArray[np.float64]:
     """
     Analytical calculation of the Jacobian for an elliptical gaussian
     Will work for a model that contains multiple Gaussians, and for which
@@ -248,7 +284,9 @@ def jacobian(pars, x, y):
     return np.array(matrix)
 
 
-def emp_jacobian(pars, x, y):
+def emp_jacobian(
+    pars: lmfit.Parameters, x: NDArray[Any], y: NDArray[Any]
+) -> NDArray[np.float64]:
     """
     An empirical calculation of the Jacobian
     Will work for a model that contains multiple Gaussians, and for which
@@ -281,11 +319,17 @@ def emp_jacobian(pars, x, y):
                 dmdp = ntwodgaussian_lmfit(pars)(x, y) - model
                 matrix.append(dmdp / eps)
                 pars[prefix + p].value -= eps
-    matrix = np.array(matrix)
-    return matrix
+    return np.array(matrix)
 
 
-def lmfit_jacobian(pars, x, y, errs=None, B=None, emp=False):
+def lmfit_jacobian(
+    pars: lmfit.Parameters,
+    x: NDArray[Any],
+    y: NDArray[Any],
+    errs: NDArray[Any] | float | None = None,
+    B: NDArray[np.float64] | None = None,
+    emp: bool = False,
+) -> NDArray[np.float64]:
     r"""
     Wrapper around `AegeanTools.fitting.jacobian` and
     `AegeanTools.fitting.emp_jacobian` which gives the output in a format
@@ -327,7 +371,8 @@ def lmfit_jacobian(pars, x, y, errs=None, B=None, emp=False):
         # calculate in the normal way
         matrix = jacobian(pars, x, y)
     # now munge this to be as expected for lmfit
-    matrix = np.vstack(matrix)
+    # numpy stacks the rows of the array
+    matrix = np.vstack(matrix)  # type: ignore[call-overload]
 
     if errs is not None:
         matrix /= errs
@@ -340,7 +385,9 @@ def lmfit_jacobian(pars, x, y, errs=None, B=None, emp=False):
     return matrix
 
 
-def hessian(pars, x, y):
+def hessian(
+    pars: lmfit.Parameters, x: NDArray[Any], y: NDArray[Any]
+) -> NDArray[np.float64]:
     """
     Create a hessian matrix corresponding to the source model 'pars'
     Only parameters that vary will contribute to the hessian.
@@ -656,7 +703,9 @@ def hessian(pars, x, y):
     return np.array(hmat)
 
 
-def emp_hessian(pars, x, y):
+def emp_hessian(
+    pars: lmfit.Parameters, x: NDArray[Any], y: NDArray[Any]
+) -> NDArray[np.float64]:
     """
     Calculate the hessian matrix empirically.
     Create a hessian matrix corresponding to the source model 'pars'
@@ -696,11 +745,10 @@ def emp_hessian(pars, x, y):
                 dm2didj = emp_jacobian(pars, x, y) - model
                 matrix.append(dm2didj / eps)
                 pars[prefix + p].value -= eps
-    matrix = np.array(matrix)
-    return matrix
+    return np.array(matrix)
 
 
-def nan_acf(noise):
+def nan_acf(noise: NDArray[Any]) -> NDArray[np.float64]:
     """
     Calculate the autocorrelation function of the noise
     where the noise is a 2d array that may contain nans
@@ -734,7 +782,9 @@ def nan_acf(noise):
     return corr / np.nanmax(corr)
 
 
-def make_ita(noise, acf=None):
+def make_ita(
+    noise: NDArray[Any], acf: NDArray[Any] | None = None
+) -> NDArray[np.float64]:
     """
     Create the matrix ita of the noise where the noise may be a masked array
     where ita(x,y) is the correlation between pixel pairs that have the same
@@ -770,7 +820,12 @@ def make_ita(noise, acf=None):
     return ita
 
 
-def RB_bias(data, pars, ita=None, acf=None):
+def RB_bias(
+    data: NDArray[Any],
+    pars: lmfit.Parameters,
+    ita: NDArray[Any] | None = None,
+    acf: NDArray[Any] | None = None,
+) -> NDArray[np.float64]:
     """
     Calculate the expected bias on each of the parameters in the model pars.
     Only parameters that are allowed to vary will have a bias.
@@ -801,7 +856,8 @@ def RB_bias(data, pars, ita=None, acf=None):
     # masked pixels
     xm, ym = np.where(np.isfinite(data))
     # all pixels
-    x, y = np.indices(data.shape)
+    indices = np.indices(data.shape)
+    x, y = indices[0], indices[1]
     # Create the jacobian as an AxN array accounting for the masked pixels
     j = np.array(np.vsplit(lmfit_jacobian(pars, xm, ym).T, nparams)).reshape(
         nparams, -1
@@ -847,7 +903,9 @@ def RB_bias(data, pars, ita=None, acf=None):
     return bias
 
 
-def bias_correct(params, data, acf=None):
+def bias_correct(
+    params: lmfit.Parameters, data: NDArray[Any], acf: NDArray[Any] | None = None
+) -> None:
     """
     Calculate and apply a bias correction to the given fit parameters
 
@@ -882,7 +940,12 @@ def bias_correct(params, data, acf=None):
     return
 
 
-def errors(source, model, wcshelper, pixel=None):
+def errors(
+    source: ComponentSource,
+    model: lmfit.Parameters,
+    wcshelper: WCSHelper,
+    pixel: tuple[float, float] | None = None,
+) -> ComponentSource:
     """
     Convert pixel based errors into sky coord errors
 
@@ -1015,7 +1078,9 @@ def errors(source, model, wcshelper, pixel=None):
     return source
 
 
-def new_errors(source, model, wcshelper):  # pragma: no cover
+def new_errors(
+    source: ComponentSource, model: lmfit.Parameters, wcshelper: WCSHelper
+) -> ComponentSource:  # pragma: no cover
     """
     Convert pixel based errors into sky coord errors
     Uses covariance matrix for ra/dec errors
@@ -1168,7 +1233,7 @@ def new_errors(source, model, wcshelper):  # pragma: no cover
         source.err_b = gcd(ref[0], ref[1], offset[0], offset[1]) / 0.1 * err_sy * 3600
     else:
         source.err_a = source.err_b = ERR_MASK
-    sqerr = 0
+    sqerr: float = 0
     sqerr += (
         (source.err_peak_flux / source.peak_flux) ** 2
         if source.err_peak_flux > 0
@@ -1181,7 +1246,9 @@ def new_errors(source, model, wcshelper):  # pragma: no cover
     return source
 
 
-def ntwodgaussian_lmfit(params):
+def ntwodgaussian_lmfit(
+    params: lmfit.Parameters,
+) -> Callable[[NDArray[Any], NDArray[Any]], NDArray[np.float64]]:
     """
     Convert an lmfit.Parameters object into a function which calculates the
     model.
@@ -1198,7 +1265,7 @@ def ntwodgaussian_lmfit(params):
         A function f(x,y) that will compute the model.
     """
 
-    def rfunc(x, y):
+    def rfunc(x: NDArray[Any], y: NDArray[Any]) -> NDArray[np.float64]:
         """
         Compute the model given by params, at pixel coordinates x,y
 
@@ -1212,7 +1279,8 @@ def ntwodgaussian_lmfit(params):
         result : numpy.ndarray
             Model
         """
-        result = None
+        # stays None if there are no components
+        result: Any = None
         for i in range(int(params["components"].value)):
             prefix = f"c{i}_"
             # I hope this doesn't kill our run time
@@ -1231,7 +1299,13 @@ def ntwodgaussian_lmfit(params):
     return rfunc
 
 
-def do_lmfit(data, params, B=None, errs=None, dojac=True):
+def do_lmfit(
+    data: NDArray[Any],
+    params: lmfit.Parameters,
+    B: NDArray[np.float64] | None = None,
+    errs: NDArray[Any] | float | None = None,
+    dojac: bool = True,
+) -> tuple[lmfit.minimizer.MinimizerResult, lmfit.Parameters]:
     """
     Fit the model to the data
     data may contain 'flagged' or 'masked' data with the value of np.nan
@@ -1270,7 +1344,13 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
     data = np.array(data)
     mask = np.where(np.isfinite(data))
 
-    def residual(params, x, y, B=None, errs=None):
+    def residual(
+        params: lmfit.Parameters,
+        x: NDArray[Any],
+        y: NDArray[Any],
+        B: NDArray[np.float64] | None = None,
+        errs: NDArray[Any] | float | None = None,
+    ) -> NDArray[np.float64]:
         """
         The residual function required by lmfit
 
@@ -1315,7 +1395,13 @@ def do_lmfit(data, params, B=None, errs=None, dojac=True):
     return result, params
 
 
-def covar_errors(params, data, errs, B, C=None):
+def covar_errors(
+    params: lmfit.Parameters,
+    data: NDArray[Any],
+    errs: NDArray[Any] | float | None,
+    B: NDArray[np.float64] | None,
+    C: NDArray[np.float64] | None = None,
+) -> lmfit.Parameters:
     r"""
     Take a set of parameters that were fit with lmfit, and replace the errors
     with the 1\sigma errors calculated using the covariance matrix. The
@@ -1346,6 +1432,7 @@ def covar_errors(params, data, errs, B, C=None):
     """
 
     mask = np.where(np.isfinite(data))
+    onesigma: NDArray[Any] | list[float]
 
     # calculate the proper parameter errors and copy them across.
     if C is not None:

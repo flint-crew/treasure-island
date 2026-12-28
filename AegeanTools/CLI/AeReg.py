@@ -17,7 +17,7 @@ from AegeanTools.logging import logger, logging
 __author__ = ["PaulHancock"]
 
 
-def main():
+def main() -> int:
     """
     A regrouping tool to accompany the Aegean source finding program.
     """
@@ -92,9 +92,7 @@ def main():
         return 1
 
     input_table = load_table(options.input)
-    input_sources = np.array(table_to_source_list(input_table))
-
-    sources = input_sources
+    sources = table_to_source_list(input_table)
 
     # Rescale before regrouping since the shape of a source
     # is used as part of the regrouping

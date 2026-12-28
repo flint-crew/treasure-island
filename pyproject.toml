@@ -109,12 +109,30 @@ mypy_path = "tests"
 ignore_missing_imports = true
 warn_unused_configs = true
 warn_unused_ignores = true
-# The bodies of functions without annotations are not checked: with
-# check_untyped_defs there are 96 errors, 78 of them in source_finder.py.
-# Turn it on, and require annotations, one module at a time, as below.
+# The bodies of functions without annotations are not checked, which leaves
+# out source_finder.py and the tests: with check_untyped_defs there are 50
+# errors in source_finder.py. Every other module of the package requires
+# annotations, as below.
 
 [[tool.mypy.overrides]]
-module = ["AegeanTools.BANE_fft", "AegeanTools._island_fit"]
+module = [
+    "AegeanTools.AeRes",
+    "AegeanTools.BANE",
+    "AegeanTools.BANE_fft",
+    "AegeanTools.CLI.*",
+    "AegeanTools.MIMAS",
+    "AegeanTools._island_fit",
+    "AegeanTools.angle_tools",
+    "AegeanTools.catalogs",
+    "AegeanTools.cluster",
+    "AegeanTools.fits_tools",
+    "AegeanTools.fitting",
+    "AegeanTools.logging",
+    "AegeanTools.models",
+    "AegeanTools.msq2",
+    "AegeanTools.regions",
+    "AegeanTools.wcs_helpers",
+]
 check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

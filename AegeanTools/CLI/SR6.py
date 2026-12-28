@@ -17,7 +17,7 @@ __author__ = "Paul Hancock"
 
 
 # command line version of this program runs from here.
-def main():
+def main() -> int:
     """
     A program to provide a command line interface to the
     AegeanTools.fits_tools module
@@ -111,6 +111,9 @@ def main():
             maskdata = fits.open(results.maskfile)[0].data
             mask = np.where(np.isnan(maskdata))
             hdulist = expand(results.infile)
+            if hdulist is None:
+                # expand has logged the reason
+                return 1
             hdulist[0].data[mask] = np.nan
             hdulist.writeto(results.outfile, overwrite=True)
             logger.info(f"Wrote masked file: {results.outfile}")
@@ -125,3 +128,4 @@ def main():
             results.factor = get_step_size(header)[0]
             logger.info(f"Using compression factor of {results.factor}")
         compress(results.infile, results.factor, results.outfile)
+    return 0

@@ -8,14 +8,20 @@ from __future__ import annotations
 import _pickle as cPickle
 import datetime
 import os
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 import astropy.units as u
 import healpy as hp
 import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
+from numpy.typing import NDArray
 
 __author__ = "Paul Hancock"
+
+# One angle, or several of them
+Angles = float | Iterable[float]
 
 
 class Region:
@@ -38,14 +44,16 @@ class Region:
         A representation of this region at the deepest layer.
     """
 
-    def __init__(self, maxdepth=11):
+    def __init__(self, maxdepth: int = 11) -> None:
         self.maxdepth = maxdepth
-        self.pixeldict = dict((i, set()) for i in range(1, maxdepth + 1))
-        self.demoted = set()
+        self.pixeldict: dict[int, set[int]] = dict(
+            (i, set()) for i in range(1, maxdepth + 1)
+        )
+        self.demoted: set[int] = set()
         return
 
     @classmethod
-    def load(cls, mimfile):
+    def load(cls, mimfile: str) -> Region:
         """
         Create a region object from the given file.
 
@@ -63,7 +71,7 @@ class Region:
             reg = cPickle.load(f)
         return reg
 
-    def save(self, mimfile):
+    def save(self, mimfile: str) -> None:
         """
         Save this region to a file
 
@@ -76,11 +84,13 @@ class Region:
             cPickle.dump(self, f, protocol=2)
         return
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         r = "Region with maximum depth {0}, and total area {1:5.2g} deg^2"
         return r.format(self.maxdepth, self.get_area())
 
-    def add_circles(self, ra_cen, dec_cen, radius, depth=None):
+    def add_circles(
+        self, ra_cen: Angles, dec_cen: Angles, radius: Angles, depth: int | None = None
+    ) -> None:
         """
         Add one or more circles to this region
 
@@ -96,22 +106,27 @@ class Region:
         """
         if depth is None or depth > self.maxdepth:
             depth = self.maxdepth
+        sky: list[Any]
+        rad: Any
         try:
-            sky = list(zip(ra_cen, dec_cen))
+            # single angles are not iterable, which is a TypeError
+            sky = list(zip(ra_cen, dec_cen))  # type: ignore[arg-type]
             rad = radius
         except TypeError:
             sky = [[ra_cen, dec_cen]]
             rad = [radius]
-        sky = np.array(sky)
-        rad = np.array(rad)
-        vectors = self.sky2vec(sky)
-        for vec, r in zip(vectors, rad):
+        vectors = self.sky2vec(np.array(sky))
+        for vec, r in zip(vectors, np.array(rad)):
             pix = hp.query_disc(2**depth, vec, r, inclusive=True, nest=True)
             self.add_pixels(pix, depth)
         self._renorm()
         return
 
-    def add_poly(self, positions, depth=None):
+    def add_poly(
+        self,
+        positions: Sequence[Sequence[float]] | NDArray[np.floating[Any]],
+        depth: int | None = None,
+    ) -> None:
         """
         Add a single polygon to this region.
 
@@ -137,7 +152,7 @@ class Region:
         self._renorm()
         return
 
-    def add_pixels(self, pix, depth):
+    def add_pixels(self, pix: Iterable[int], depth: int) -> None:
         """
         Add one or more HEALPix pixels to this region.
 
@@ -153,7 +168,7 @@ class Region:
             self.pixeldict[depth] = set()
         self.pixeldict[depth].update(set(pix))
 
-    def get_area(self, degrees=True):
+    def get_area(self, degrees: bool = True) -> float:
         """
         Calculate the total area represented by this region.
 
@@ -168,12 +183,12 @@ class Region:
         area : float
             The area of the region.
         """
-        area = 0
+        area: float = 0
         for d in range(1, self.maxdepth + 1):
             area += len(self.pixeldict[d]) * hp.nside2pixarea(2**d, degrees=degrees)
         return area
 
-    def get_demoted(self):
+    def get_demoted(self) -> set[int]:
         """
         Get a representation of this region at the deepest level.
 
@@ -185,7 +200,7 @@ class Region:
         self._demote_all()
         return self.demoted
 
-    def _demote_all(self):
+    def _demote_all(self) -> None:
         """
         Convert the multi-depth pixeldict into a single set of pixels at the
         deepest layer.
@@ -203,7 +218,7 @@ class Region:
             self.demoted = pd[d + 1]
         return
 
-    def _renorm(self):
+    def _renorm(self) -> None:
         """
         Remake the pixel dictionary, merging groups of pixels at level N into a
         single pixel at level N-1
@@ -221,11 +236,14 @@ class Region:
                         # remove the four pixels from this level
                         self.pixeldict[d].difference_update(nset)
                         # add a new pixel to the next level up
-                        self.pixeldict[d - 1].add(p / 4)
+                        # p is a multiple of 4, but this is stored as a float
+                        self.pixeldict[d - 1].add(p / 4)  # type: ignore[arg-type]
         self.demoted = set()
         return
 
-    def sky_within(self, ra, dec, degin=False):
+    def sky_within(
+        self, ra: Angles, dec: Angles, degin: bool = False
+    ) -> NDArray[np.bool_]:
         """
         Test whether a sky position is within this region
 
@@ -261,7 +279,7 @@ class Region:
         result[mask] = False
         return result
 
-    def union(self, other, renorm=True):
+    def union(self, other: Region, renorm: bool = True) -> None:
         """
         Add another Region by performing union on their pixlists.
 
@@ -290,7 +308,7 @@ class Region:
             self._renorm()
         return
 
-    def without(self, other):
+    def without(self, other: Region) -> None:
         """
         Subtract another Region by performing a difference operation on their
         pixlists.
@@ -312,7 +330,7 @@ class Region:
         self._renorm()
         return
 
-    def intersect(self, other):
+    def intersect(self, other: Region) -> None:
         """
         Combine with another Region by performing intersection on their
         pixlists.
@@ -334,7 +352,7 @@ class Region:
         self._renorm()
         return
 
-    def symmetric_difference(self, other):
+    def symmetric_difference(self, other: Region) -> None:
         """
         Combine with another Region by performing the symmetric difference of
         their pixlists.
@@ -356,7 +374,7 @@ class Region:
         self._renorm()
         return
 
-    def write_reg(self, filename):
+    def write_reg(self, filename: str) -> None:
         """
         Write a ds9 region file that represents this region as a set of
         diamonds.
@@ -384,7 +402,7 @@ class Region:
                     print(line, file=out)
         return
 
-    def write_fits(self, filename, moctool=""):
+    def write_fits(self, filename: str, moctool: str = "") -> None:
         """
         Write a fits file representing the MOC of this region.
 
@@ -420,7 +438,7 @@ class Region:
         hdulist.writeto(filename, overwrite=True)
         return
 
-    def _uniq(self):
+    def _uniq(self) -> list[int]:
         """
         Create a list of all the pixels that cover this region.
         This list contains overlapping pixels of different orders.
@@ -430,13 +448,13 @@ class Region:
         pix : list
             A list of HEALPix pixel numbers.
         """
-        pd = []
+        pd: list[int] = []
         for d in range(1, self.maxdepth):
             pd.extend(map(lambda x: int(4 ** (d + 1) + x), self.pixeldict[d]))
         return sorted(pd)
 
     @staticmethod
-    def radec2sky(ra, dec):
+    def radec2sky(ra: Angles, dec: Angles) -> NDArray[Any]:
         """
         Convert [ra], [dec] to [(ra[0], dec[0]),....]
         and also  ra,dec to [(ra,dec)] if ra/dec are not iterable
@@ -452,13 +470,14 @@ class Region:
             array of (ra,dec) coordinates.
         """
         try:
-            sky = np.array(list(zip(ra, dec)))
+            # single angles are not iterable, which is a TypeError
+            sky = np.array(list(zip(ra, dec)))  # type: ignore[arg-type]
         except TypeError:
             sky = np.array([(ra, dec)])
         return sky
 
     @staticmethod
-    def sky2ang(sky):
+    def sky2ang(sky: NDArray[Any]) -> NDArray[Any]:
         """
         Convert ra,dec coordinates to theta,phi coordinates
         ra -> phi
@@ -488,7 +507,7 @@ class Region:
         return theta_phi
 
     @classmethod
-    def sky2vec(cls, sky):
+    def sky2vec(cls, sky: NDArray[Any]) -> NDArray[Any]:
         """
         Convert sky positions in to 3d-vectors on the unit sphere.
 
@@ -512,7 +531,7 @@ class Region:
         return vec
 
     @classmethod
-    def vec2sky(cls, vec, degrees=False):
+    def vec2sky(cls, vec: NDArray[Any], degrees: bool = False) -> NDArray[Any]:
         """
         Convert [x,y,z] vectors into sky coordinates ra,dec
 
