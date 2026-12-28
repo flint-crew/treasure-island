@@ -6,7 +6,6 @@ The Aegean source finding program.
 from __future__ import annotations
 
 import copy
-import logging as std_logging
 import multiprocessing
 import os
 from collections.abc import Sequence
@@ -19,7 +18,10 @@ from astropy.io import fits
 from numpy.typing import NDArray
 from scipy.ndimage import find_objects, label
 
+from . import __version__ as __version__
 from . import _finding, _image_data, _island_fit
+from . import cluster as cluster
+from . import flags as flags
 from ._island_fit import CC2FHWM as CC2FHWM
 from ._island_fit import FWHM2CC as FWHM2CC
 from .angle_tools import bear as bear
@@ -42,9 +44,10 @@ from .fitting import do_lmfit as do_lmfit
 from .fitting import elliptical_gaussian as elliptical_gaussian
 from .fitting import errors as errors
 from .fitting import ntwodgaussian_lmfit as ntwodgaussian_lmfit
-from .logging import logger
-from .models import ComponentSource, IslandFittingData, IslandSource, PixelIsland
+from .logging import logger, logging
+from .models import ComponentSource, IslandFittingData, PixelIsland
 from .models import DummyLM as DummyLM
+from .models import IslandSource as IslandSource
 from .models import SimpleSource as SimpleSource
 from .models import island_itergen as island_itergen
 from .msq2 import MarchingSquares as MarchingSquares
@@ -61,8 +64,6 @@ __author__ = "Paul Hancock"
 
 header = _finding.HEADER
 
-Source = ComponentSource | IslandSource
-
 
 def find_islands(
     im: NDArray[Any],
@@ -72,7 +73,7 @@ def find_islands(
     flood_clip: float = 4.0,
     region: Region | None = None,
     wcs: WCSHelper | None = None,
-    log: std_logging.Logger | None = logger,
+    log: logging.Logger | None = logger,
 ) -> list[PixelIsland]:
     """
     This function designed to be run as a stand alone process
@@ -224,7 +225,7 @@ class SourceFinder:
         self.blank = False
         self.docov = True
         self.dobias = False
-        self.sources: list[Source] = []
+        self.sources: list[_finding.Source] = []
 
     def _loaded(self) -> _image_data.ImageData:
         """The image, which has to be loaded"""
@@ -336,7 +337,7 @@ class SourceFinder:
         model: lmfit.Parameters,
         island_data: IslandFittingData,
         isflags: int,
-    ) -> list[Source]:
+    ) -> list[_finding.Source]:
         """
         Convert fitting results into a set of components
 
@@ -391,16 +392,16 @@ class SourceFinder:
 
         Parameters
         ----------
-        filename : str or HDUList
+        filename : str
           Main image which source finding is run on
 
         hdu_index : int
           HDU index of the image within the fits file, default is 0 (first)
 
-        bkgin, rmsin : str or HDUList
-          background and noise image filename or HDUList
+        bkgin, rmsin : str
+          background and noise image filename
 
-        beam : :class:`AegeanTools.fits_image.Beam`
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
           Beam object representing the synthsized beam.
           Will replace what is in the FITS header.
 
@@ -420,8 +421,8 @@ class SourceFinder:
         mask : str or :class:`AegeanTools.regions.Region`
           filename or Region object
 
-        psf : str or HDUList
-          Filename or HDUList of a psf image
+        psf : str
+          Filename of a psf image
 
         blank : bool
           True = blank output image where islands are found.
@@ -480,17 +481,17 @@ class SourceFinder:
 
         Parameters
         ----------
-        image_filename : str or HDUList
+        image_filename : str
           Input image.
 
         hdu_index : int
           If fits file has more than one hdu, it can be specified here.
           Default = 0.
 
-        bkgin, rmsin : str or HDUList
-          Background and noise image filename or HDUList
+        bkgin, rmsin : str
+          Background and noise image filename
 
-        beam : :class:`AegeanTools.fits_image.Beam`
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
           Beam object representing the synthsized beam.
           Will replace what is in the FITS header.
 
@@ -539,55 +540,10 @@ class SourceFinder:
         """
         _image_data.write_image(self._loaded(), outname)
 
-    def _load_aux_image(self, image: NDArray[Any], auxfile: str) -> NDArray[Any]:
-        """
-        Load a fits file (bkg/rms/curve) and make sure that
-        it is the same shape as the main image.
-        """
-        return _image_data.load_aux_image(image, auxfile)
-
     ##
     # Fitting and refitting
     ##
-    def _refit_islands(
-        self,
-        group: list[list[ComponentSource]],
-        stage: int,
-        outerclip: float | None = None,
-        istart: int = 0,
-    ) -> list[Source]:
-        """
-        Do island refitting (priorized fitting) on a group of islands.
-
-        Parameters
-        ----------
-        group : list
-          A list of components grouped by island.
-
-        stage : int
-          Refitting stage.
-
-        outerclip : float
-          Ignored, placed holder for future development.
-
-        istart : int
-          The starting island number.
-
-        Returns
-        -------
-        sources : list
-          List of sources (and islands).
-        """
-        return _finding.refit_islands(
-            self._loaded(),
-            group,
-            stage,
-            docov=self.docov,
-            to_components=self.result_to_components,
-            istart=istart,
-        )
-
-    def _fit_island(self, island_data: IslandFittingData) -> list[Source]:
+    def _fit_island(self, island_data: IslandFittingData) -> list[_finding.Source]:
         """
         Take an Island, do all the parameter estimation and fitting.
 
@@ -637,21 +593,21 @@ class SourceFinder:
         cube_index: int | None = None,
         progress: bool = True,
         executor: Executor | None = None,
-    ) -> list[Source]:
+    ) -> list[_finding.Source]:
         """
         Run the Aegean source finder.
 
 
         Parameters
         ----------
-        filename : str or HDUList
-          Image filename or HDUList.
+        filename : str
+          Image filename.
 
         hdu_index : int
           The index of the FITS HDU (extension).
 
-        outfile : str
-          file for printing catalog
+        outfile : file
+          an open file for printing catalog
           (NOT a table, just a text file of my own design)
 
         rms : float
@@ -668,12 +624,12 @@ class SourceFinder:
         cores : int
           Number of CPU cores to use. None means all cores.
 
-        rmsin, bkgin : str or HDUList
-          Filename or HDUList for the noise and background images.
+        rmsin, bkgin : str
+          Filename for the noise and background images.
           If either are None, then it will be calculated internally.
 
-        beam : (major, minor, pa)
-          Floats representing the synthesised beam (degrees).
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
+          The synthesised beam (degrees).
           Replaces whatever is given in the FITS header.
           If the FITS header has no BMAJ/BMIN then this is required.
 
@@ -688,8 +644,8 @@ class SourceFinder:
           The filename of a region file created by MIMAS.
           Islands outside of this region will be ignored.
 
-        imgpsf : str or HDUList
-           Filename or HDUList for a psf image.
+        imgpsf : str
+           Filename for a psf image.
 
         blank : bool
           Cause the output image to be blanked where islands are found.
@@ -841,7 +797,7 @@ class SourceFinder:
         docov: bool = True,
         cube_index: int | None = None,
         progress: bool = True,
-    ) -> list[Source]:
+    ) -> list[_finding.Source]:
         """
         Take an input catalog, and image, and optional background/noise images
         fit the flux and ra/dec for each of the given sources, keeping the
@@ -851,8 +807,8 @@ class SourceFinder:
 
         Parameters
         ----------
-        filename : str or HDUList
-            Image filename or HDUList.
+        filename : str
+            Image filename.
 
         catalogue : str or list
             Input catalogue file name or list of ComponentSource objects.
@@ -860,12 +816,12 @@ class SourceFinder:
         hdu_index : int
             The index of the FITS HDU (extension).
 
-        outfile : str
-            file for printing catalog
+        outfile : file
+            an open file for printing catalog
             (NOT a table, just a text file of my own design)
 
-        rmsin, bkgin : str or HDUList
-            Filename or HDUList for the noise and background images.
+        rmsin, bkgin : str
+            Filename for the noise and background images.
             If either are None, then it will be calculated internally.
 
         cores : int
@@ -875,16 +831,16 @@ class SourceFinder:
             Use this rms for the entire image
             (will also assume that background is 0)
 
-        beam : (float, float, float)
-            (major, minor, pa) representing the synthesised beam (degrees).
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
+            The synthesised beam (degrees).
             Replaces whatever is given in the FITS header.
             If the FITS header has no BMAJ/BMIN then this is required.
 
-        imgpsf : str or HDUList
-            Filename or HDUList for a psf image.
+        imgpsf : str
+            Filename for a psf image.
 
-        catpsf : str or HDUList
-            Filename or HDUList for the catalogue psf image.
+        catpsf : str
+            Filename for the catalogue psf image. Not used.
 
         stage : int
             Refitting stage

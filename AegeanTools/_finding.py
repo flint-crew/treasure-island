@@ -46,9 +46,9 @@ from .wcs_helpers import Beam
 Source = ComponentSource | IslandSource
 FitResult: TypeAlias = lmfit.minimizer.MinimizerResult | DummyLM
 
-# The steps of the fit that a SourceFinder has as methods. The first is its
-# estimate_lmfit_parinfo, the second its result_to_components, and the third
-# its _fit_island
+# The steps of the fit that a SourceFinder has as methods, which a subclass can
+# replace. The first is its estimate_lmfit_parinfo, the second its
+# result_to_components, and the third its _fit_island
 EstimateParinfo = Callable[..., lmfit.Parameters | None]
 ResultToComponents = Callable[
     [FitResult, lmfit.Parameters, IslandFittingData, int], list[Source]
@@ -283,7 +283,7 @@ def fit_island_data(
             island.curvature,
             options.innerclip,
             options.outerclip,
-            offsets=[island.xmin, island.ymin],
+            offsets=(island.xmin, island.ymin),
             max_summits=options.max_summits,
         )
 

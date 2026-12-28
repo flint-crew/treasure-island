@@ -48,6 +48,11 @@ class ImageData:
     """
     An image and what is needed to find sources in it.
 
+    An image keeps its arrays and its header, but what they hold can change:
+    the pixels of the image are blanked where islands are found if that is
+    asked for, and writing the maps blanks them where the image is and changes
+    the header.
+
     Attributes
     ----------
     img : 2d-array

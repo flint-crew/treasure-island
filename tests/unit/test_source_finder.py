@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from AegeanTools import fitting, flags, models
+from AegeanTools import _image_data, fitting, flags, models
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanError
 from AegeanTools.logging import logger
@@ -157,7 +157,7 @@ def test_load_globals():
     sfinder.load_globals(filename, rmsin=aux_files["rms"], do_curve=False, mask="derp")
     if sfinder.region is not None:
         raise AssertionError()
-    img = sfinder._load_aux_image(sfinder.img, filename)
+    img = _image_data.load_aux_image(sfinder.img, filename)
     if img is None:
         raise AssertionError()
 
