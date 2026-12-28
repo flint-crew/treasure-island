@@ -600,7 +600,7 @@ class IslandFittingData:
         self,
         isle_num: int = 0,
         i: NDArray[np.floating[Any]] | None = None,
-        scalars: tuple[float, float | None, int | None] | None = None,
+        scalars: tuple[float, float, int | None] | None = None,
         offsets: tuple[int, int, int, int] = (0, 0, 1, 1),
         doislandflux: bool = False,
     ) -> None:

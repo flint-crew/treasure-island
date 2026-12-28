@@ -384,6 +384,8 @@ def test_blank_islands():
 def test_esimate_lmfit_parinfo():
     """Test estimate_lmfit_parinfo"""
     sfinder = sf.SourceFinder()
+    # the guess takes the beam from the image
+    sfinder.load_globals("tests/test_files/1904-66_SIN.fits", rms=1, bkg=0)
 
     data = np.zeros(shape=(3, 3))
     rmsimg = np.ones(shape=(3, 3))

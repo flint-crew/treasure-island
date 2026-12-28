@@ -10,6 +10,15 @@ General
   - `MarchingSquares.do_march` says that there are no pixels to march around, where its `TypeError` was about unpacking `None`
   - `SR6` and `MIMAS` return 0 at their end, where they returned `None`
 
+Aegean
+- `source_finder.py` has type hints, so every module of the package now requires them, and mypy checks all of it. Only the tests are left without
+- The image and its maps are a dataclass, `ImageData`, in the new module `AegeanTools/_image_data.py`, which `load_image_data` makes. A `SourceFinder` held them as ten attributes that were `None` until an image was loaded, so every use of one could fail. It now holds one `image`
+- The blind search and the priorized fit are functions of an `ImageData`, in the new module `AegeanTools/_finding.py`: `cut_islands`, `fit_blind` and `components_of_fit` for the first, and `prior_island`, `cut_to_fwhm`, `freeze_unseen`, `refit_island` and `fit_priorized` for the second, whose 300 lines were one method. The sources of a catalogue that are fitted together are a dataclass, `PriorIsland`. Both modules are private for now, like `_island_fit`
+- `SourceFinder` keeps its methods and their arguments, and calls these functions. `estimate_lmfit_parinfo`, `result_to_components` and `_fit_island` are still the steps of the fit, so a subclass that overrides them still changes it. No result changes
+- `img`, `bkgimg`, `rmsimg`, `dcurve`, `header`, `wcshelper`, `beam`, `dtype`, `region` and `cube_index` of a `SourceFinder` are now properties that read its `image`, and cannot be assigned. `tests/pinned/reference/public_api.txt` has 10 more lines for them, and no name has changed
+- A `SourceFinder` without an image raises an `AegeanError` that says so, where it raised an `AttributeError` or a `TypeError` about `None`. So does an image whose background cannot be calculated
+- `SourceFinder._gen_flood_wrap` and `SourceFinder._make_bkg_rms` are gone: the first was not used, and the second is `_image_data.make_bkg_rms`. So is a branch of the priorized fit that called `WCSHelper.get_pixbeam`, which does not exist, and that could not be reached
+
 ### December 23 2026
 
 Aegean

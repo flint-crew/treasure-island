@@ -265,7 +265,7 @@ def load_image_band(
     filename: str,
     band: tuple[int, int] = (0, 1),
     hdu_index: int = 0,
-    cube_index: int = 0,
+    cube_index: int | None = 0,
 ) -> tuple[NDArray[Any], fits.Header]:
     """
     Load a subset of an image from a given filename.
