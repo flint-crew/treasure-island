@@ -58,7 +58,8 @@ def main():
         help="If the input data is a cube, then this slice "
         "will determine the array index of the image "
         "which will be processed by BANE, and the outputs are "
-        "images of that slice. Default: every slice of a cube is "
+        "images of that slice. Slices are counted from 0, and a negative "
+        "slice is refused. Default: every slice of a cube is "
         "processed, and the outputs are cubes.",
     )
     group1.add_argument(
@@ -102,6 +103,9 @@ def main():
     )
 
     options = parser.parse_args()
+
+    if options.cube_index is not None and options.cube_index < 0:
+        parser.error(f"--slice must be 0 or more, not {options.cube_index}")
 
     if options.cite:
         print(__citation__)

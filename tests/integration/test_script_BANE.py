@@ -116,6 +116,18 @@ def test_a_slice_of_a_2d_image_is_ignored(cube, monkeypatch):
             raise AssertionError(f"{kind} is wrong with a slice")
 
 
+def test_a_negative_slice_is_refused(cube, monkeypatch, capsys):
+    """A slice counts from 0: a negative one is an error of the command line"""
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "cube.fits", "--slice", "-1", "--out", "negative")
+    if stopped.value.code != 2:
+        raise AssertionError(f"BANE exited with {stopped.value.code}")
+    if "--slice must be 0 or more" not in capsys.readouterr().err:
+        raise AssertionError("the error does not say what is wrong")
+    if os.path.exists("negative_bkg.fits") or os.path.exists("negative_rms.fits"):
+        raise AssertionError("maps were written for a negative slice")
+
+
 @pytest.mark.parametrize("name", ["small.fits", "small_3D.fits", "small_4D.fits"])
 def test_one_plane_gives_images(name, monkeypatch):
     """An input of one plane gives images, whatever axes it has"""

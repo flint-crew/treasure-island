@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import sys
 
+import pytest
+
 from AegeanTools.CLI import aegean
 
 image_SIN = "tests/test_files/1904-66_SIN.fits"
@@ -67,6 +69,17 @@ def test_aux_images():
     for flag in ["--background", "--noise", "--psf", "--catpsf", "--region"]:
         sys.argv = ["", image_SIN, flag, "none", "--save"]
         aegean.main()
+
+
+def test_a_negative_slice_is_refused(monkeypatch, capsys):
+    """A slice counts from 0: a negative one is an error of the command line"""
+    monkeypatch.setattr(sys, "argv", ["", image_SIN, "--slice", "-1"])
+    with pytest.raises(SystemExit) as stopped:
+        aegean.main()
+    if stopped.value.code != 2:
+        raise AssertionError(f"aegean exited with {stopped.value.code}")
+    if "--slice must be 0 or more" not in capsys.readouterr().err:
+        raise AssertionError("the error does not say what is wrong")
 
 
 def test_find():
