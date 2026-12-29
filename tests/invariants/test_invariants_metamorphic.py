@@ -19,6 +19,7 @@ from astropy.io import fits
 import simulate
 from AegeanTools import BANE
 from AegeanTools import source_finder as sf
+from AegeanTools.exceptions import AegeanError
 
 pytestmark = pytest.mark.invariant
 
@@ -304,3 +305,92 @@ def test_bane_cores(maps):
         raise AssertionError("the background map depends on the number of cores")
     if not np.array_equal(new_rms, rms, equal_nan=True):
         raise AssertionError("the noise map depends on the number of cores")
+
+
+@pytest.fixture
+def cube_maps():
+    """
+    A cube of three planes that differ, and the maps that BANE makes of it: as
+    cubes (cube_bkg.fits, cube_rms.fits) and as images of each plane
+    (plane0_bkg.fits and so on)
+    """
+    image, header = fits.getdata(REAL), fits.getheader(REAL)
+    # the planes differ by a little, so that the maps of the wrong plane give
+    # another catalogue and not one island of everything
+    planes = np.array([image * (1 + k / 20) for k in range(3)], dtype=np.float32)
+    fits.writeto("cube.fits", planes, header)
+    BANE.filter_cube("cube.fits", "cube", cores=2)
+    for index in range(len(planes)):
+        BANE.filter_image("cube.fits", f"plane{index}", cores=2, cube_index=index)
+    return planes
+
+
+def find_in_plane(index, maps, filename="cube.fits"):
+    """The sources of a plane of the cube, with the maps of that name"""
+    return sf.SourceFinder().find_sources_in_image(
+        filename,
+        cube_index=index,
+        bkgin=f"{maps}_bkg.fits",
+        rmsin=f"{maps}_rms.fits",
+        cores=1,
+        progress=False,
+    )
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_maps_that_are_cubes_are_read_at_the_plane_of_the_image(cube_maps, index):
+    """
+    A plane of a cube gives the same catalogue with the maps of the whole cube
+    as with the maps of that plane alone
+    """
+    reference = find_in_plane(index, f"plane{index}")
+    sources = find_in_plane(index, "cube")
+    same_catalogue(reference, sources)
+    for name in ("peak_flux", "local_rms", "background", "ra", "dec"):
+        if [getattr(s, name) for s in sources] != [getattr(s, name) for s in reference]:
+            raise AssertionError(f"{name} is not the same with the maps as cubes")
+    # and it is the plane of the image that was read, which differs from the others
+    finder = sf.SourceFinder()
+    finder.load_globals(
+        "cube.fits",
+        cube_index=index,
+        bkgin="cube_bkg.fits",
+        rmsin="cube_rms.fits",
+        do_curve=False,
+    )
+    for kind, loaded in (("bkg", finder.bkgimg), ("rms", finder.rmsimg)):
+        maps = fits.getdata(f"cube_{kind}.fits")
+        if not np.array_equal(loaded, maps[index], equal_nan=True):
+            raise AssertionError(f"plane {index} of {kind} was not the one loaded")
+        if np.array_equal(loaded, maps[(index + 1) % 3], equal_nan=True):
+            raise AssertionError(f"the planes of {kind} do not differ")
+
+
+@pytest.mark.parametrize("name", ["1904-66_SIN_3d.fits", "small_4D.fits"])
+def test_the_first_plane_is_searched_when_no_slice_is_given(name):
+    """An image of more than two axes does not need a slice to be searched"""
+    options = dict(filename=FILES + name, cores=1, progress=False)
+    reference = sf.SourceFinder().find_sources_in_image(**options, cube_index=0)
+    sources = sf.SourceFinder().find_sources_in_image(**options)
+    if len(reference) < 2:
+        raise AssertionError(f"only {len(reference)} sources were found")
+    for attribute in ("ra", "dec", "peak_flux", "local_rms", "flags"):
+        found = [getattr(s, attribute) for s in sources]
+        if found != [getattr(s, attribute) for s in reference]:
+            raise AssertionError(f"{attribute} is not that of the first plane")
+
+
+def test_maps_of_another_number_of_planes_are_refused(cube_maps):
+    """
+    There is no saying which plane of a map is meant when it has neither one
+    plane nor as many as the image
+    """
+    header = fits.getheader("cube_rms.fits")
+    for kind in ("bkg", "rms"):
+        fits.writeto(f"two_{kind}.fits", fits.getdata(f"cube_{kind}.fits")[:2], header)
+    with pytest.raises(AegeanError, match="2 planes was given for an image of 3"):
+        find_in_plane(1, "two")
+    # nor is a cube a map of an image of one plane
+    fits.writeto("image.fits", cube_maps[0], fits.getheader(REAL))
+    with pytest.raises(AegeanError, match="3 planes was given for an image of 1"):
+        find_in_plane(0, "cube", filename="image.fits")

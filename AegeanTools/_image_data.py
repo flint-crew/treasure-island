@@ -12,6 +12,7 @@ still change.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -21,7 +22,7 @@ from astropy.io import fits
 from numpy.typing import NDArray
 from scipy.ndimage import maximum_filter, minimum_filter
 
-from . import __version__
+from . import __version__, fits_tools
 from .BANE import filter_image, get_step_size
 from .exceptions import AegeanError
 from .fits_tools import load_image_band, write_fits
@@ -133,10 +134,64 @@ def curvature_signs(img: NDArray[Any]) -> NDArray[np.int8]:
     return dcurve
 
 
-def load_aux_image(image: NDArray[Any], auxfile: str) -> NDArray[Any]:
+def plane_of_map(
+    image_header: fits.Header | None, map_header: fits.Header, cube_index: int | None
+) -> int | None:
+    """
+    Which plane of a background or noise map goes with the plane of the image
+    that is being used.
+
+    Parameters
+    ----------
+    image_header : :class:`astropy.io.fits.Header` or None
+        The header of the image, if one has been loaded.
+
+    map_header : :class:`astropy.io.fits.Header`
+        The header of the map.
+
+    cube_index : int or None
+        The plane of the image that is being used.
+
+    Returns
+    -------
+    plane : int or None
+        The first plane of a map that has only one, which is a map of the plane
+        that is being used. The plane of the image, for a map that has as many
+        planes as the image.
+
+    Raises
+    ------
+    AegeanError
+        If the map has some other number of planes, as there is then no saying
+        which of them is meant.
+    """
+    planes = math.prod(fits_tools.plane_shape(map_header))
+    if planes == 1:
+        return 0
+    wanted = 1
+    if image_header is not None:
+        wanted = math.prod(fits_tools.plane_shape(image_header))
+    if planes != wanted:
+        raise AegeanError(
+            f"A map of {planes} planes was given for an image of {wanted}. "
+            "Give a map of one plane, or of as many as the image has"
+        )
+    return cube_index
+
+
+def load_aux_image(
+    image: NDArray[Any],
+    auxfile: str,
+    image_header: fits.Header | None = None,
+    cube_index: int | None = None,
+) -> NDArray[Any]:
     """
     Load a fits file (bkg/rms/curve) and make sure that it is the same shape
     as the main image.
+
+    A file with as many planes as the main image has, such as the cubes that
+    BANE makes from a cube, is read at the plane of the main image that is
+    being used.
 
     Parameters
     ----------
@@ -146,12 +201,19 @@ def load_aux_image(image: NDArray[Any], auxfile: str) -> NDArray[Any]:
     auxfile : str
         The auxiliary file to be loaded.
 
+    image_header : :class:`astropy.io.fits.Header` or None
+        The header of the main image, which says how many planes it has.
+
+    cube_index : int or None
+        The plane of the main image that is being used.
+
     Returns
     -------
     aux : :class:`numpy.ndarray`
         The loaded image.
     """
-    auximg, _ = load_image_band(auxfile)
+    plane = plane_of_map(image_header, fits.getheader(auxfile), cube_index)
+    auximg, _ = load_image_band(auxfile, cube_index=plane)
 
     if auximg.shape != image.shape:
         logger.error(f"file {auxfile} is not the same size as the image map")
@@ -340,11 +402,11 @@ def load_image_data(
     if bkgin:
         if verb:
             logger.info(f"Loading background data from file {bkgin}")
-        bkgimg = load_aux_image(img, bkgin)
+        bkgimg = load_aux_image(img, bkgin, header, cube_index)
     if rmsin:
         if verb:
             logger.info(f"Loading rms data from file {rmsin}")
-        rmsimg = load_aux_image(img, rmsin)
+        rmsimg = load_aux_image(img, rmsin, header, cube_index)
 
     # subtract the background image from the data image and save
     if verb and debug:

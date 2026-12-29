@@ -95,7 +95,8 @@ def main() -> int:
         default=0,
         help="If the input data is a cube, then this slice "
         "will determine the array index of the image "
-        "which will be processed by aegean",
+        "which will be processed by aegean. Slices are counted from 0, "
+        "and a negative slice is refused",
     )
     group1.add_argument(
         "--progress",
@@ -379,6 +380,9 @@ def main() -> int:
     )
 
     options = parser.parse_args()
+
+    if options.slice is not None and options.slice < 0:
+        parser.error(f"--slice must be 0 or more, not {options.slice}")
 
     invocation_string = " ".join(sys.argv)
     print(sys.argv)

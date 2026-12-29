@@ -316,6 +316,18 @@ def dont_test_find_and_prior_parallel():
     )
 
 
+def test_slice_is_ignored_for_a_2d_image():
+    """An image of two axes has no plane to choose, so it is searched whatever the slice"""
+    filename = "tests/test_files/1904-66_SIN.fits"
+    options = dict(cores=1, rms=0.5, bkg=0, progress=False)
+    expected = sf.SourceFinder().find_sources_in_image(filename, **options)
+    found = sf.SourceFinder().find_sources_in_image(filename, cube_index=2, **options)
+    if len(expected) == 0:
+        raise AssertionError("no source was found, so this tests nothing")
+    if [str(s) for s in found] != [str(s) for s in expected]:
+        raise AssertionError("the sources differ with cube_index=2")
+
+
 def test_save_files():
     """Test that we can save files"""
     sfinder = sf.SourceFinder()
