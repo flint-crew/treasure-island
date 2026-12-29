@@ -14,6 +14,13 @@ Aegean
 - **`aegean --slice` reads the plane of the same number from a background or noise map that is a cube.** It read plane 0 of the map whatever the slice was, with no warning. A map of one plane is used as before. A map that has neither one plane nor as many as the image is now refused with an error, where its plane 0 was used
 - `aegean --slice` counts the planes as BANE does. In Python, an image of more than two axes is read at its first plane when `cube_index` is not given, which stopped `SourceFinder.find_sources_in_image` and `fits_tools.load_image_band` with `IndexError: Illegal index None`
 
+BANE_fft
+- **Faster, by about 13 times with a step of 4 and a box of 49** (what flint uses to match BANE with a grid of 16 and a box of 196), and by about 2 times with the default options. The peak memory is about 2.6 times the image, instead of 4.4
+- The boxes that the first round clips against are at least a quarter of their size apart. They used to be one step apart, so that with a small step they were nearly all of the same pixels, and took over 90% of the time
+- Only the pixels that are smoothed are clipped, instead of all of them. The upsampling interpolates each row of its grid once
+- **This changes the maps a little**, as other random numbers fill the clipped pixels: in the test image by about as much as another `--seed` does. Around sources that are nearly too large to be clipped they can change more. Without clipped pixels the maps are the same
+- `bane_round` takes the downsampled image, and no longer has the argument `step_size_pix`. `local_seed` returns its maps at every `step` pixels, and not at every pixel
+
 ### December 23 2026
 
 Aegean
