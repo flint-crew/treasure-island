@@ -11,7 +11,7 @@ from AegeanTools.logging import logger, logging
 __author__ = "Paul Hancock"
 
 
-def main():
+def main() -> int:
     """
     Tool for making residual images with Aegean tables as input
     """

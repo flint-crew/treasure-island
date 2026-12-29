@@ -3,6 +3,7 @@
 # import logging.config
 from __future__ import annotations
 
+import argparse
 import multiprocessing
 import os
 import sys
@@ -23,7 +24,9 @@ header = """#Aegean version {0}
 # on dataset: {1}"""
 
 
-def check_projection(filename, options, log=logger):
+def check_projection(
+    filename: str, options: argparse.Namespace, log: logging.Logger = logger
+) -> None:
     """
     Kindly let the user know that projections other than SIN need some careful
     thought.
@@ -47,7 +50,7 @@ def check_projection(filename, options, log=logger):
     return
 
 
-def main():
+def main() -> int:
     """
     The Aegean source finding program.
     """

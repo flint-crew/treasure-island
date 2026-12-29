@@ -8,7 +8,9 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from collections.abc import Iterable, Sequence
 from time import gmtime, strftime
+from typing import TYPE_CHECKING, Any, TypeVar, overload
 
 import numpy as np
 from astropy.io import ascii, fits
@@ -21,11 +23,17 @@ from AegeanTools.logging import logger
 from . import __version__
 from .models import ComponentSource, classify_catalog
 
+# Only for the annotations: these are not names of this module
+if TYPE_CHECKING:
+    from .models import IslandSource, SimpleSource
+
 __author__ = "Paul Hancock"
+
+SourceT = TypeVar("SourceT", bound="SimpleSource")
 
 
 # writing table formats
-def check_table_formats(files):
+def check_table_formats(files: str) -> bool:
     """
     Determine whether a list of files are of a recognizable output type.
 
@@ -52,7 +60,7 @@ def check_table_formats(files):
     return cont
 
 
-def show_formats():
+def show_formats() -> None:
     """
     Print a list of all the file formats that are supported for writing.
     The file formats are determined by their extensions.
@@ -82,7 +90,7 @@ def show_formats():
     return
 
 
-def get_table_formats():
+def get_table_formats() -> list[str]:
     """
     Create a list of file extensions that are supported for writing.
 
@@ -99,7 +107,7 @@ def get_table_formats():
     return fmts
 
 
-def update_meta_data(meta=None):
+def update_meta_data(meta: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Modify the metadata dictionary.
     DATE, PROGRAM, and PROGVER are added/modified.
@@ -123,7 +131,12 @@ def update_meta_data(meta=None):
     return meta
 
 
-def save_catalog(filename, catalog, meta=None, prefix=None):
+def save_catalog(
+    filename: str,
+    catalog: Sequence[SimpleSource],
+    meta: dict[str, Any] | None = None,
+    prefix: str | None = None,
+) -> None:
     """
     Save a catalogue of sources using filename as a model. Meta data can be
     written to some file types (fits, votable).
@@ -183,7 +196,7 @@ def save_catalog(filename, catalog, meta=None, prefix=None):
     return
 
 
-def load_catalog(filename):
+def load_catalog(filename: str) -> list[tuple[float, float]]:
     """
     Load a catalogue and extract the source positions (only)
 
@@ -227,7 +240,7 @@ def load_catalog(filename):
     return catalog
 
 
-def load_table(filename):
+def load_table(filename: str) -> Table:
     """
     Load a table from a given file.
 
@@ -260,7 +273,7 @@ def load_table(filename):
     return t
 
 
-def write_table(table, filename):
+def write_table(table: Table, filename: str) -> None:
     """
     Write a table to a file.
 
@@ -282,7 +295,7 @@ def write_table(table, filename):
         table.write(filename)
         logger.info(f"Wrote {filename}")
     except Exception as e:
-        if "Format could not be identified" not in e.message:
+        if "Format could not be identified" not in str(e):
             raise e
         else:
             # extension sans '.'
@@ -291,7 +304,19 @@ def write_table(table, filename):
     return
 
 
-def table_to_source_list(table, src_type=ComponentSource):
+@overload
+def table_to_source_list(table: Table | None) -> list[ComponentSource]: ...
+
+
+@overload
+def table_to_source_list(
+    table: Table | None, src_type: type[SourceT]
+) -> list[SourceT]: ...
+
+
+def table_to_source_list(
+    table: Table | None, src_type: type[SimpleSource] = ComponentSource
+) -> list[Any]:
     """
     Convert a table of data into a list of sources.
 
@@ -316,7 +341,7 @@ def table_to_source_list(table, src_type=ComponentSource):
     sources : list
         A list of objects of the given type.
     """
-    source_list = []
+    source_list: list[Any] = []
     if table is None:
         return source_list
 
@@ -337,7 +362,13 @@ def table_to_source_list(table, src_type=ComponentSource):
     return source_list
 
 
-def write_catalog(filename, catalog, fmt=None, meta=None, prefix=None):
+def write_catalog(
+    filename: str,
+    catalog: Sequence[SimpleSource],
+    fmt: str | None = None,
+    meta: dict[str, Any] | None = None,
+    prefix: str | None = None,
+) -> None:
     """
     Write a catalog (list of sources) to a file with format determined by
     extension.
@@ -377,7 +408,9 @@ def write_catalog(filename, catalog, fmt=None, meta=None, prefix=None):
     else:
         pre = prefix + "_"
 
-    def writer(filename, catalog, fmt=None):
+    def writer(
+        filename: str, catalog: Sequence[SimpleSource], fmt: str | None = None
+    ) -> None:
         """
         construct a dict of the data
         this method preserves the data types in the VOTable
@@ -436,7 +469,7 @@ def write_catalog(filename, catalog, fmt=None, meta=None, prefix=None):
     return
 
 
-def writeFITSTable(filename, table):
+def writeFITSTable(filename: str, table: Table) -> None:
     """
     Convert a table into a FITSTable and then write to disk.
 
@@ -459,7 +492,7 @@ def writeFITSTable(filename, table):
     Integers are written as 32 bit columns.
     """
 
-    def FITSTableType(val):
+    def FITSTableType(val: object) -> str:
         """
         Return the FITSTable type corresponding to each named parameter in obj
         """
@@ -494,7 +527,9 @@ def writeFITSTable(filename, table):
     tbhdu.writeto(filename, overwrite=True)
 
 
-def writeIslandContours(filename, catalog, fmt="reg"):
+def writeIslandContours(
+    filename: str, catalog: Iterable[IslandSource], fmt: str = "reg"
+) -> None:
     """
     Write an output file in ds9 .reg format that outlines the boundaries of
     each island.
@@ -558,14 +593,14 @@ def writeIslandContours(filename, catalog, fmt="reg"):
             print(
                 mas_fmt.format(*[a + 0.5 for a in c.max_angular_size_anchors]), file=out
             )
-        for p1, p2 in c.pix_mask:
+        for x, y in c.pix_mask:
             # DS9 uses 1-based instead of 0-based indexing
-            print(x_fmt.format(p1 + 1, p2 + 1), file=out)
+            print(x_fmt.format(x + 1, y + 1), file=out)
     out.close()
     return
 
 
-def writeAnn(filename, catalog, fmt):
+def writeAnn(filename: str, catalog: Sequence[SimpleSource], fmt: str) -> None:
     """
     Write an annotation file that can be read by Kvis (.ann) or DS9 (.reg).
     Uses ra/dec from catalog. Draws ellipses if bmaj/bmin/pa are in catalog.
@@ -601,6 +636,7 @@ def writeAnn(filename, catalog, fmt):
         return  # fmt not supported
 
     components, islands, simples = classify_catalog(catalog)
+    cat: Sequence[SimpleSource]
     if len(components) > 0:
         cat = sorted(components)
         suffix = "comp"
@@ -617,7 +653,7 @@ def writeAnn(filename, catalog, fmt):
         if not hasattr(cat[0], "a"):
             bmajs = [30 / 3600.0 for a in cat]
             bmins = bmajs
-            pas = [0 for a in cat]
+            pas: list[float] = [0 for a in cat]
         else:
             bmajs = [a.a / 3600.0 for a in cat]
             bmins = [a.b / 3600.0 for a in cat]
@@ -667,7 +703,7 @@ def writeAnn(filename, catalog, fmt):
     return
 
 
-def writeCRTF(filename, catalog, fmt):
+def writeCRTF(filename: str, catalog: Sequence[SimpleSource], fmt: str) -> None:
     """ """
     components, islands, _ = classify_catalog(catalog)
 
@@ -676,9 +712,9 @@ def writeCRTF(filename, catalog, fmt):
         decs = [re.sub(":", ".", a.dec_str) for a in components]
         # a being the variable that I used for bmaj.
         if not hasattr(components[0], "a"):
-            bmajs = [30 for a in components]
+            bmajs: list[float] = [30 for a in components]
             bmins = bmajs
-            pas = [0 for a in components]
+            pas: list[float] = [0 for a in components]
         else:
             bmajs = [a.a for a in components]
             bmins = [a.b for a in components]
@@ -709,7 +745,7 @@ def writeCRTF(filename, catalog, fmt):
     return
 
 
-def nulls(x):
+def nulls(x: Any) -> Any:
     """
     Convert values of -1 into None.
 
@@ -728,7 +764,9 @@ def nulls(x):
         return x
 
 
-def writeDB(filename, catalog, meta=None):
+def writeDB(
+    filename: str, catalog: Sequence[SimpleSource], meta: dict[str, Any] | None = None
+) -> None:
     """
     Output an sqlite3 database containing one table for each source type
 
@@ -750,7 +788,7 @@ def writeDB(filename, catalog, meta=None):
     None
     """
 
-    def sqlTypes(obj, names):
+    def sqlTypes(obj: SimpleSource, names: list[str]) -> list[str]:
         """
         Return the sql type corresponding to each named parameter in obj
         """
@@ -772,13 +810,16 @@ def writeDB(filename, catalog, meta=None):
                 types.append("VARCHAR")
         return types
 
+    if meta is None:
+        meta = {}
     if os.path.exists(filename):
         logger.warning(f"overwriting {filename}")
         os.remove(filename)
     conn = sqlite3.connect(filename)
     db = conn.cursor()
     # determine the column names by inspecting the catalog class
-    for t, tn in zip(classify_catalog(catalog), ["components", "islands", "simples"]):
+    tables: tuple[Sequence[SimpleSource], ...] = classify_catalog(catalog)
+    for t, tn in zip(tables, ["components", "islands", "simples"]):
         if len(t) < 1:
             continue  # don't write empty tables
         col_names = t[0].names

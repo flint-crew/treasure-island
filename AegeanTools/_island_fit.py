@@ -301,6 +301,8 @@ def fit_pixels(
     docov : bool
         Take the correlation of the noise between pixels into account.
     """
+    C: NDArray[np.float64] | None
+    B: NDArray[np.float64] | None
     if docov:
         mx, my = np.where(np.isfinite(data))
         C = Cmatrix(

@@ -9,8 +9,11 @@ Includes:
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from numpy.typing import NDArray
 from sklearn.cluster import DBSCAN
 
 from AegeanTools.logging import logger
@@ -19,13 +22,23 @@ from .angle_tools import bear, gcd
 from .catalogs import load_table, table_to_source_list
 from .wcs_helpers import Beam
 
+# Only for the annotations: these are not names of this module
+if TYPE_CHECKING:
+    from .models import ComponentSource
+    from .wcs_helpers import WCSHelper
+
 __author__ = "Paul Hancock"
+
+# The sources of a catalogue, which can be in an array of objects
+Sources = Sequence["ComponentSource"] | NDArray[Any]
 
 cc2fwhm = 2 * math.sqrt(2 * math.log(2))
 fwhm2cc = 1 / cc2fwhm
 
 
-def norm_dist(src1, src2):
+# The sources that are compared can be source objects, or the rows or the whole
+# of a record array: anything with the attributes that are needed
+def norm_dist(src1: Any, src2: Any) -> Any:
     """
     Calculate the normalised distance between two sources.
     Sources are elliptical Gaussians.
@@ -77,7 +90,7 @@ def norm_dist(src1, src2):
     return R
 
 
-def sky_dist(src1, src2):
+def sky_dist(src1: Any, src2: Any) -> Any:
     """
     Great circle distance between two sources. A check is made to determine if
     the two sources are the same object, in this case the distance is zero.
@@ -102,7 +115,9 @@ def sky_dist(src1, src2):
     return gcd(src1.ra, src1.dec, src2.ra, src2.dec)  # degrees
 
 
-def pairwise_ellpitical_binary(sources, eps, far=None):
+def pairwise_ellpitical_binary(
+    sources: Sequence[ComponentSource], eps: float, far: float | None = None
+) -> NDArray[np.bool_]:
     """
     Do a pairwise comparison of all sources and determine if they have a
     normalized distance within eps.
@@ -152,7 +167,7 @@ def pairwise_ellpitical_binary(sources, eps, far=None):
     return distances
 
 
-def regroup_dbscan(srccat, eps=4):
+def regroup_dbscan(srccat: Sources, eps: float = 4) -> list[list[ComponentSource]]:
     """
     Regroup the islands of a catalog according using DBSCAN.
 
@@ -197,9 +212,9 @@ def regroup_dbscan(srccat, eps=4):
     # count labels and regroup accordingly
     labels = db.labels_
     unique_labels = set(labels)
-    groups = [[]] * len(unique_labels)
+    groups: list[list[ComponentSource]] = [[]] * len(unique_labels)
     for i, l in enumerate(unique_labels):
-        group = list(map(srccat.__getitem__, np.where(labels == l)[0]))
+        group = [srccat[j] for j in np.where(labels == l)[0]]
         groups[i] = group
 
     logger.info(f"Found {len(unique_labels):d} clusters")
@@ -221,7 +236,12 @@ def regroup_dbscan(srccat, eps=4):
     return sources
 
 
-def regroup_vectorized(srccat, eps, far=None, dist=norm_dist):
+def regroup_vectorized(
+    srccat: Any,
+    eps: float,
+    far: float | None = None,
+    dist: Callable[[Any, Any], Any] = norm_dist,
+) -> list[list[int]]:
     """
     Regroup the islands of a catalog according to their normalised distance.
 
@@ -292,7 +312,12 @@ def regroup_vectorized(srccat, eps, far=None, dist=norm_dist):
     return groups
 
 
-def regroup(catalog, eps, far=None, dist=norm_dist):
+def regroup(
+    catalog: str | Sequence[ComponentSource],
+    eps: float,
+    far: float | None = None,
+    dist: Callable[[Any, Any], Any] = norm_dist,
+) -> list[list[ComponentSource]]:
     """
     Regroup the islands of a catalog according to their normalised distance.
     Return a list of island groups. Sources have their (island,source)
@@ -329,6 +354,7 @@ def regroup(catalog, eps, far=None, dist=norm_dist):
     :func:`AegeanTools.cluster.norm_dist`
     """
 
+    srccat: Sequence[ComponentSource]
     if isinstance(catalog, str):
         table = load_table(catalog)
         srccat = table_to_source_list(table)
@@ -358,8 +384,8 @@ def regroup(catalog, eps, far=None, dist=norm_dist):
         [(s.ra, s.dec, s.a, s.b, s.pa, s.peak_flux) for s in srccat],
         names=["ra", "dec", "a", "b", "pa", "peak_flux"],
     )
-    groups = regroup_vectorized(srccat_array, eps=eps, far=far, dist=dist)
-    groups = [[srccat[idx] for idx in group] for group in groups]
+    indices = regroup_vectorized(srccat_array, eps=eps, far=far, dist=dist)
+    groups = [[srccat[idx] for idx in group] for group in indices]
 
     islands = []
     # now that we have the groups, we relabel the sources to have
@@ -377,7 +403,11 @@ def regroup(catalog, eps, far=None, dist=norm_dist):
     return sources
 
 
-def resize(catalog, ratio=None, wcshelper=None):
+def resize(
+    catalog: Sources,
+    ratio: float | None = None,
+    wcshelper: WCSHelper | None = None,
+) -> list[ComponentSource]:
     """
     Resize all the sources in a given catalogue. Either use a ratio to blindly
     scale all sources by the same amount, or use a psf map to deconvolve the
@@ -443,8 +473,10 @@ def resize(catalog, ratio=None, wcshelper=None):
             if has_psf:
                 catbeam = Beam(src.psf_a / 3600, src.psf_b / 3600, src.psf_pa)
             else:
-                catbeam = Beam(*wcshelper.get_psf_sky2sky(src.ra, src.dec))
-            imbeam = wcshelper.get_skybeam(src.ra, src.dec)
+                # there is a wcshelper when the catalogue has no psf
+                catbeam = Beam(*wcshelper.get_psf_sky2sky(src.ra, src.dec))  # type: ignore[union-attr]
+            # the image psf is always needed, so this fails without a wcshelper
+            imbeam = wcshelper.get_skybeam(src.ra, src.dec)  # type: ignore[union-attr]
             # If either of the above are None then we skip this source.
             if catbeam is None or imbeam is None:
                 unknown = []
@@ -482,11 +514,11 @@ def resize(catalog, ratio=None, wcshelper=None):
     else:
         logger.info("Not scaling input source sizes")
     # return only the sources where resizing was possible
-    out_cat = list(map(catalog.__getitem__, np.where(src_mask)[0]))
+    out_cat = [src for src, keep in zip(catalog, src_mask) if keep]
     return out_cat
 
 
-def check_attributes_for_regroup(catalog):
+def check_attributes_for_regroup(catalog: Sequence[object] | NDArray[Any]) -> bool:
     """
     Check that the catalog has all the attributes reqired for the regrouping
     task.

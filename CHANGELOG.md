@@ -1,3 +1,15 @@
+### December 28 2026
+
+General
+- Type hints for every module of the package except `source_finder.py`: `AeRes`, `BANE`, `MIMAS`, `angle_tools`, `catalogs`, `cluster`, `fits_tools`, `fitting`, `logging`, `models`, `msq2`, `regions`, `wcs_helpers` and the programs in `CLI`. mypy now requires annotations in these modules and checks the bodies of their functions. No result changes, and no public name: the imports that only the annotations need are under `TYPE_CHECKING`
+- The type check found a few places where an error path did the wrong thing, which are fixed:
+  - `ComponentSource.__lt__`, `__le__`, `__gt__` and `__ge__` return `False` where they returned `None`
+  - `catalogs.write_table` raises `Cannot auto-determine format` for a file name whose format is not known, where it raised an `AttributeError`
+  - `catalogs.writeDB` works without `meta`, where it raised a `TypeError`
+  - `fits_tools.load_image_band` raises an `AegeanError` for a compressed file that cannot be expanded, where it raised a `TypeError`, and `SR6 --maskfile` returns 1 for such a file
+  - `MarchingSquares.do_march` says that there are no pixels to march around, where its `TypeError` was about unpacking `None`
+  - `SR6` and `MIMAS` return 0 at their end, where they returned `None`
+
 ### December 24 2026
 
 BANE

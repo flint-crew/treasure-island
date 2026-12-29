@@ -7,15 +7,26 @@ to make them a lot easier to use.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
+from numpy.typing import NDArray
 
 from AegeanTools.logging import logger
 
 from .angle_tools import bear, gcd, translate
 
 __author__ = "Paul Hancock"
+
+# A coordinate in pixels. These are often the integers of numpy, which are not
+# floats to a type checker, so they are named.
+Pixel = float | np.integer[Any]
+# A position in pixels (x, y), and one on the sky (ra, dec)
+PixelPosition = Sequence[Pixel] | NDArray[np.number[Any]]
+Position = Sequence[float] | NDArray[np.floating[Any]]
 
 
 class WCSHelper:
@@ -65,7 +76,14 @@ class WCSHelper:
         The WCS object for the psf map
     """
 
-    def __init__(self, wcs, beam, pixscale, refpix, psf_file=None):
+    def __init__(
+        self,
+        wcs: WCS,
+        beam: Beam,
+        pixscale: tuple[float, float],
+        refpix: tuple[float, float],
+        psf_file: str | None = None,
+    ) -> None:
         """
         Parameters
         ----------
@@ -92,17 +110,17 @@ class WCSHelper:
         self.pixscale = pixscale
         self.refpix = refpix
         self.psf_file = psf_file
-        self._psf_map = None  # image data for the psf
-        self._psf_wcs = None  # wcs for the psf map
+        self._psf_map: NDArray[Any] | None = None  # image data for the psf
+        self._psf_wcs: WCS | None = None  # wcs for the psf map
 
         # until we can determine the difference between ra/dec based only on
         # the wcs we must avoid using this sorting option
         self.ra_dec_order = False
 
         # the psf in pixel coords, at the reference coordinate
-        self._psf_a = None
-        self._psf_b = None
-        self._psf_theta = None
+        self._psf_a: float | None = None
+        self._psf_b: float | None = None
+        self._psf_theta: float | None = None
 
         if self.psf_file is None:
             ra, dec = self.pix2sky([self.refpix[1], self.refpix[0]])
@@ -114,7 +132,7 @@ class WCSHelper:
     # This construct gives us an attribute 'self.psf_map' which is only loaded
     # on demand
     @property
-    def psf_map(self):
+    def psf_map(self) -> NDArray[Any]:
         if self._psf_map is None:
             # use memory mapping to avoid loading large files, when only a
             # small subset of the pixels are actually needed
@@ -128,7 +146,7 @@ class WCSHelper:
         return self._psf_map
 
     @property
-    def psf_wcs(self):
+    def psf_wcs(self) -> WCS:
         if self._psf_wcs is None:
             header = fits.getheader(self.psf_file)
             try:
@@ -139,7 +157,12 @@ class WCSHelper:
         return self._psf_wcs
 
     @classmethod
-    def from_header(cls, header, beam=None, psf_file=None):
+    def from_header(
+        cls,
+        header: fits.Header,
+        beam: Beam | None = None,
+        psf_file: str | None = None,
+    ) -> WCSHelper:
         """
         Create a new WCSHelper class from the given header.
 
@@ -179,7 +202,9 @@ class WCSHelper:
         return cls(wcs, beam, pixscale, refpix, psf_file=psf_file)
 
     @classmethod
-    def from_file(cls, filename, beam=None, psf_file=None):
+    def from_file(
+        cls, filename: str, beam: Beam | None = None, psf_file: str | None = None
+    ) -> WCSHelper:
         """
         Create a new WCSHelper class from a given fits file.
 
@@ -203,7 +228,17 @@ class WCSHelper:
         header = fits.getheader(filename)
         return cls.from_header(header, beam, psf_file=psf_file)
 
-    def pix2sky(self, pixel):
+    def _header_psf_pix(self) -> tuple[float, float, float]:
+        """
+        The psf (a, b, theta) in pixel coordinates at the reference location,
+        from the beam of the fits header. It is only known when there is no
+        psf map.
+        """
+        if self._psf_a is None or self._psf_b is None or self._psf_theta is None:
+            raise AssertionError("The psf comes from a psf map, not from the header")
+        return self._psf_a, self._psf_b, self._psf_theta
+
+    def pix2sky(self, pixel: PixelPosition) -> NDArray[np.float64]:
         """
         Convert pixel coordinates into sky coordinates.
         Computed on the image wcs.
@@ -223,7 +258,7 @@ class WCSHelper:
         # wcs and python have opposite ideas of x/y
         return self.wcs.all_pix2world([[y, x]], 1, ra_dec_order=self.ra_dec_order)[0]
 
-    def sky2pix(self, pos):
+    def sky2pix(self, pos: Position) -> list[float]:
         """
         Convert sky coordinates into pixel coordinates.
         Computed on the image wcs.
@@ -243,7 +278,7 @@ class WCSHelper:
         # wcs and python have opposite ideas of x/y
         return [pixel[0][1], pixel[0][0]]
 
-    def psf_sky2pix(self, pos):
+    def psf_sky2pix(self, pos: Position) -> list[float]:
         """
         Convert sky coordinates into pixel coordinates.
         Computed on the psf wcs.
@@ -260,12 +295,12 @@ class WCSHelper:
 
         """
         # wcs and python have opposite ideas of x/y
-        if self.psf_wcs is not None:
-            pixel = self.psf_wcs.all_world2pix([pos], 1, ra_dec_order=self.ra_dec_order)
-            return [pixel[0][1], pixel[0][0]]
-        return None
+        pixel = self.psf_wcs.all_world2pix([pos], 1, ra_dec_order=self.ra_dec_order)
+        return [pixel[0][1], pixel[0][0]]
 
-    def sky2pix_vec(self, pos, r, pa):
+    def sky2pix_vec(
+        self, pos: Position, r: float, pa: float
+    ) -> tuple[float, float, float, float]:
         """
         Convert a vector from sky to pixel coords.
         The vector has a magnitude, angle, and an origin on the sky.
@@ -291,14 +326,15 @@ class WCSHelper:
         """
         ra, dec = pos
         x, y = self.sky2pix(pos)
-        a = translate(ra, dec, r, pa)
-        locations = self.sky2pix(a)
+        locations = self.sky2pix(translate(ra, dec, r, pa))
         x_off, y_off = locations
         a = np.sqrt((x - x_off) ** 2 + (y - y_off) ** 2)
         theta = np.degrees(np.arctan2((y_off - y), (x_off - x)))
         return x, y, a, theta
 
-    def pix2sky_vec(self, pixel, r, theta):
+    def pix2sky_vec(
+        self, pixel: PixelPosition, r: float, theta: float
+    ) -> tuple[float, float, float, float]:
         """
         Given and input position and vector in pixel coordinates, calculate
         the equivalent position and vector in sky coordinates.
@@ -321,14 +357,16 @@ class WCSHelper:
         """
         ra1, dec1 = self.pix2sky(pixel)
         x, y = pixel
-        a = (x + r * np.cos(np.radians(theta)), y + r * np.sin(np.radians(theta)))
-        locations = self.pix2sky(a)
+        end = (x + r * np.cos(np.radians(theta)), y + r * np.sin(np.radians(theta)))
+        locations = self.pix2sky(end)
         ra2, dec2 = locations
         a = gcd(ra1, dec1, ra2, dec2)
         pa = bear(ra1, dec1, ra2, dec2)
         return ra1, dec1, a, pa
 
-    def sky2pix_ellipse(self, pos, a, b, pa):
+    def sky2pix_ellipse(
+        self, pos: Position, a: float, b: float, pa: float
+    ) -> tuple[float, float, float, float, float]:
         """
         Convert an ellipse from sky to pixel coordinates.
 
@@ -370,7 +408,9 @@ class WCSHelper:
 
         return x, y, sx, sy, np.degrees(theta)
 
-    def pix2sky_ellipse(self, pixel, sx, sy, theta):
+    def pix2sky_ellipse(
+        self, pixel: PixelPosition, sx: float, sy: float, theta: float
+    ) -> tuple[float, float, float, float, float]:
         """
         Convert an ellipse from pixel to sky coordinates.
 
@@ -417,7 +457,9 @@ class WCSHelper:
         minor *= abs(np.cos(np.radians(defect)))
         return ra, dec, major, minor, pa
 
-    def get_psf_sky2sky(self, ra, dec):
+    def get_psf_sky2sky(
+        self, ra: float, dec: float
+    ) -> tuple[float, float, float] | NDArray[np.floating[Any]]:
         """
         Determine the point spread function in sky coordinates at a given sky
         location. The psf is returned in degrees.
@@ -440,9 +482,7 @@ class WCSHelper:
         # from the fits header, but convert pix->sky
         if self.psf_file is None:
             x, y = self.sky2pix((ra, dec))
-            _, _, a, b, pa = self.pix2sky_ellipse(
-                (x, y), self._psf_a, self._psf_b, self._psf_theta
-            )
+            _, _, a, b, pa = self.pix2sky_ellipse((x, y), *self._header_psf_pix())
             return a, b, pa
 
         # We leave the interpolation in the hands of whoever is making these
@@ -457,7 +497,7 @@ class WCSHelper:
         psf_sky = self.psf_map[:3, x, y]
         return psf_sky
 
-    def get_psf_sky2pix(self, ra, dec):
+    def get_psf_sky2pix(self, ra: float, dec: float) -> tuple[float, float, float]:
         """
         Determine the psf (a,b,pa) at a given sky location. The psf is in pixel
         coordinates.
@@ -477,7 +517,7 @@ class WCSHelper:
         # If we don't have a psf map then we just fall back to using the beam
         # from the fits header (pre computed in pix coords)
         if self.psf_file is None:
-            return self._psf_a, self._psf_b, self._psf_theta
+            return self._header_psf_pix()
 
         psf_sky = self.get_psf_sky2sky(ra, dec)
         psf_pix = self.sky2pix_ellipse((ra, dec), psf_sky[0], psf_sky[1], psf_sky[2])[
@@ -485,7 +525,7 @@ class WCSHelper:
         ]
         return psf_pix
 
-    def get_psf_pix2pix(self, x, y):
+    def get_psf_pix2pix(self, x: Pixel, y: Pixel) -> tuple[float, float, float]:
         """
         Determine the beam in pixels at the given location in pixel
         coordinates. The psf is in pixel coordinates.
@@ -505,12 +545,12 @@ class WCSHelper:
         # If we don't have a psf map then we just fall back to using the beam
         # from the fits header (pre computed in pix coords)
         if self.psf_file is None:
-            return self._psf_a, self._psf_b, self._psf_theta
+            return self._header_psf_pix()
 
         ra, dec = self.pix2sky((x, y))
         return self.get_psf_sky2pix(ra, dec)
 
-    def get_skybeam(self, ra, dec):
+    def get_skybeam(self, ra: float, dec: float) -> Beam | None:
         """
         Determine the beam at the given sky location.
 
@@ -536,7 +576,7 @@ class WCSHelper:
             return None
         return Beam(a, b, pa)
 
-    def get_beamarea_deg2(self, ra, dec):
+    def get_beamarea_deg2(self, ra: float, dec: float) -> float:
         """
         Calculate the area of the synthesized beam in square degrees.
 
@@ -553,7 +593,7 @@ class WCSHelper:
         a, b, _ = self.get_psf_sky2sky(ra, dec)
         return a * b * np.pi
 
-    def get_beamarea_pix(self, ra, dec):
+    def get_beamarea_pix(self, ra: float, dec: float) -> float:
         """
         Calculate the beam area in square pixels.
 
@@ -571,7 +611,7 @@ class WCSHelper:
         a, b, _ = self.get_psf_sky2pix(ra, dec)
         return a * b * np.pi
 
-    def sky_sep(self, pix1, pix2):
+    def sky_sep(self, pix1: PixelPosition, pix2: PixelPosition) -> float:
         """
         calculate the GCD sky separation (degrees) between two pixels.
 
@@ -597,7 +637,7 @@ class Beam:
     assumptions are made as to the units, but both a and b have to be >0.
     """
 
-    def __init__(self, a, b, pa):
+    def __init__(self, a: float, b: float, pa: float) -> None:
         if not (a > 0):
             raise AssertionError("major axis must be >0")
         if not (b > 0):
@@ -606,11 +646,11 @@ class Beam:
         self.b = b
         self.pa = pa
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"a={self.a} b={self.b} pa={self.pa}"
 
 
-def get_pixinfo(header):
+def get_pixinfo(header: fits.Header) -> tuple[float, tuple[float, float]]:
     """
     Return some pixel information based on the given hdu header pixarea - the
     area of a single pixel in deg2 pixscale - the side lengths of a pixel
@@ -656,7 +696,7 @@ def get_pixinfo(header):
     return pixarea, pixscale
 
 
-def get_beam(header):
+def get_beam(header: fits.Header) -> Beam | None:
     """
     Create a :class:`AegeanTools.wcs_helpers.Beam` object from a fits header.
 
@@ -692,13 +732,13 @@ def get_beam(header):
         bmin = None
     else:
         bmin = header["BMIN"]
-    if None in [bmaj, bmin, bpa]:
+    if bmaj is None or bmin is None or bpa is None:
         return None
     beam = Beam(bmaj, bmin, bpa)
     return beam
 
 
-def fix_aips_header(header):
+def fix_aips_header(header: fits.Header) -> fits.Header:
     """
     Search through an image header. If the keywords BMAJ/BMIN/BPA are not set,
     but there are AIPS history cards, then we can populate the BMAJ/BMIN/BPA.

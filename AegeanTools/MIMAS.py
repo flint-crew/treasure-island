@@ -8,15 +8,20 @@ http://arxiv.org/abs/1505.02937
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
+from collections.abc import Sequence
+from typing import Any
 
 import astropy.units as u
 import healpy as hp
 import numpy as np
 from astropy.coordinates import Angle, SkyCoord
 from astropy.io import fits as pyfits
+from astropy.table import Table
 from astropy.wcs import wcs as pywcs
+from numpy.typing import NDArray
 
 from AegeanTools.logging import logger
 
@@ -65,19 +70,21 @@ class Dummy:
         were in galactic lat/lon (degrees)
     """
 
-    def __init__(self, maxdepth=8):
-        self.add_region = []
-        self.rem_region = []
-        self.include_circles = []
-        self.exclude_circles = []
-        self.include_polygons = []
-        self.exclude_polygons = []
+    def __init__(self, maxdepth: int = 8) -> None:
+        self.add_region: list[list[str]] = []
+        self.rem_region: list[list[str]] = []
+        self.include_circles: list[list[float]] = []
+        self.exclude_circles: list[list[float]] = []
+        self.include_polygons: list[list[float]] = []
+        self.exclude_polygons: list[list[float]] = []
         self.maxdepth = maxdepth
         self.galactic = False
         return
 
 
-def galactic2fk5(l, b):
+def galactic2fk5(
+    l: float | NDArray[np.floating[Any]], b: float | NDArray[np.floating[Any]]
+) -> tuple[Any, Any]:
     """
     Convert galactic l/b to fk5 ra/dec
 
@@ -95,7 +102,12 @@ def galactic2fk5(l, b):
     return a.fk5.ra.radian, a.fk5.dec.radian
 
 
-def mask_plane(data, wcs, region, negate=False):
+def mask_plane(
+    data: NDArray[np.floating[Any]],
+    wcs: pywcs.WCS,
+    region: Region,
+    negate: bool = False,
+) -> NDArray[np.floating[Any]]:
     """
     Mask a 2d image (data) such that pixels within 'region' are set to nan.
 
@@ -140,7 +152,7 @@ def mask_plane(data, wcs, region, negate=False):
     return data
 
 
-def mask_file(regionfile, infile, outfile, negate=False):
+def mask_file(regionfile: str, infile: str, outfile: str, negate: bool = False) -> None:
     """
     Created a masked version of file, using a region.
 
@@ -194,7 +206,13 @@ def mask_file(regionfile, infile, outfile, negate=False):
     return
 
 
-def mask_table(region, table, negate=False, racol="ra", deccol="dec"):
+def mask_table(
+    region: Region,
+    table: Table,
+    negate: bool = False,
+    racol: str = "ra",
+    deccol: str = "dec",
+) -> Table:
     """
     Apply a given mask (region) to the table, removing all the rows with ra/dec
     inside the region. If negate=False then remove the rows with ra/dec outside
@@ -229,7 +247,14 @@ def mask_table(region, table, negate=False, racol="ra", deccol="dec"):
     return table[mask]
 
 
-def mask_catalog(regionfile, infile, outfile, negate=False, racol="ra", deccol="dec"):
+def mask_catalog(
+    regionfile: str,
+    infile: str,
+    outfile: str,
+    negate: bool = False,
+    racol: str = "ra",
+    deccol: str = "dec",
+) -> None:
     """
     Apply a region file as a mask to a catalog, removing all the rows with
     ra/dec inside the region. If negate=False then remove the rows with ra/dec
@@ -270,7 +295,7 @@ def mask_catalog(regionfile, infile, outfile, negate=False, racol="ra", deccol="
     return
 
 
-def mim2reg(mimfile, regfile):
+def mim2reg(mimfile: str, regfile: str) -> None:
     """
     Convert a MIMAS region (.mim) file into a DS9 region (.reg) file.
 
@@ -289,7 +314,7 @@ def mim2reg(mimfile, regfile):
     return
 
 
-def mim2fits(mimfile, fitsfile):
+def mim2fits(mimfile: str, fitsfile: str) -> None:
     """
     Convert a MIMAS region (.mim) file into a MOC region (.fits) file.
 
@@ -307,7 +332,9 @@ def mim2fits(mimfile, fitsfile):
     return
 
 
-def mask2mim(maskfile, mimfile, threshold=1.0, maxdepth=8):
+def mask2mim(
+    maskfile: str, mimfile: str, threshold: float = 1.0, maxdepth: int = 8
+) -> None:
     """
     Use a fits file as a mask to create a region file.
 
@@ -347,7 +374,7 @@ def mask2mim(maskfile, mimfile, threshold=1.0, maxdepth=8):
     return
 
 
-def box2poly(line):
+def box2poly(line: str) -> list[float]:
     """
     Convert a string that describes a box in ds9 format, into a polygon that
     is given by the corners of the box.
@@ -382,7 +409,7 @@ def box2poly(line):
     return np.ravel([tl, tr, br, bl]).tolist()
 
 
-def circle2circle(line):
+def circle2circle(line: str) -> list[float]:
     """
     Parse a string that describes a circle in ds9 format.
 
@@ -409,7 +436,7 @@ def circle2circle(line):
     return [ra.degree, dec.degree, radius.degree]
 
 
-def poly2poly(line):
+def poly2poly(line: str) -> list[float]:
     """
     Parse a string of text containing a DS9 description of a polygon.
 
@@ -442,7 +469,7 @@ def poly2poly(line):
     return coords
 
 
-def reg2mim(regfile, mimfile, maxdepth):
+def reg2mim(regfile: str, mimfile: str, maxdepth: int) -> None:
     """
     Parse a DS9 region file and write a MIMAS region (.mim) file.
 
@@ -482,7 +509,7 @@ def reg2mim(regfile, mimfile, maxdepth):
     return
 
 
-def combine_regions(container):
+def combine_regions(container: Dummy | argparse.Namespace) -> Region:
     """
     Return a region that is the combination of those specified in the
     container. The container is typically a results instance that
@@ -558,7 +585,7 @@ def combine_regions(container):
     return region
 
 
-def intersect_regions(flist):
+def intersect_regions(flist: Sequence[str]) -> Region:
     """
     Construct a region which is the intersection of all regions described in
     the given list of file names.
@@ -581,7 +608,7 @@ def intersect_regions(flist):
     return a
 
 
-def save_region(region, filename):
+def save_region(region: Region, filename: str) -> None:
     """
     Save the given region to a file
 

@@ -11,7 +11,7 @@ from AegeanTools.logging import logger, logging
 __author__ = "Paul Hancock"
 
 
-def main():
+def main() -> int:
     """
     MIMAS - The Multi-resolution Image Mask for Aegean Software
     """
@@ -329,3 +329,4 @@ def main():
     if results.outfile is not None:
         region = MIMAS.combine_regions(results)
         MIMAS.save_region(region, results.outfile)
+    return 0

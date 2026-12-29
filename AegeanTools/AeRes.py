@@ -8,11 +8,19 @@ Aegean Residual (AeRes) has the following capability:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
 import numpy as np
 from astropy.io import fits
+from numpy.typing import NDArray
 
 from AegeanTools import catalogs, fitting, wcs_helpers
 from AegeanTools.logging import logger, logging
+
+# Only for the annotations: these are not names of this module
+if TYPE_CHECKING:
+    from AegeanTools.models import ComponentSource
 
 __author__ = "Paul Hancock"
 
@@ -20,14 +28,14 @@ FWHM2CC = 1 / (2 * np.sqrt(2 * np.log(2)))
 
 
 def load_sources(
-    filename,
-    ra_col="ra",
-    dec_col="dec",
-    peak_col="peak_flux",
-    a_col="a",
-    b_col="b",
-    pa_col="pa",
-):
+    filename: str,
+    ra_col: str = "ra",
+    dec_col: str = "dec",
+    peak_col: str = "peak_flux",
+    a_col: str = "a",
+    b_col: str = "b",
+    pa_col: str = "pa",
+) -> list[ComponentSource] | None:
     """
     Open a file, read contents, return a list of all the sources in that file.
 
@@ -68,7 +76,14 @@ def load_sources(
     return catalog
 
 
-def make_model(sources, shape, wcshelper, mask=False, frac=None, sigma=4):
+def make_model(
+    sources: Iterable[ComponentSource],
+    shape: tuple[int, int],
+    wcshelper: wcs_helpers.WCSHelper,
+    mask: bool = False,
+    frac: float | None = None,
+    sigma: float = 4,
+) -> NDArray[np.float32]:
     """
     Create a model image based on a catalogue of sources.
 
@@ -174,16 +189,16 @@ def make_model(sources, shape, wcshelper, mask=False, frac=None, sigma=4):
 
 
 def make_residual(
-    fitsfile,
-    catalog,
-    rfile,
-    mfile=None,
-    add=False,
-    mask=False,
-    frac=None,
-    sigma=4,
-    colmap=None,
-):
+    fitsfile: str,
+    catalog: str,
+    rfile: str,
+    mfile: str | None = None,
+    add: bool = False,
+    mask: bool = False,
+    frac: float | None = None,
+    sigma: float = 4,
+    colmap: dict[str, str] | None = None,
+) -> None:
     """
     Take an input image and catalogue, make a model of the catalogue, and then
     add/subtract or mask the input image. Saving the residual and (optionally)
