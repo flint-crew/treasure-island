@@ -10,6 +10,29 @@ General
   - `MarchingSquares.do_march` says that there are no pixels to march around, where its `TypeError` was about unpacking `None`
   - `SR6` and `MIMAS` return 0 at their end, where they returned `None`
 
+### December 24 2026
+
+BANE
+- **`BANE` on an image of more than one plane now measures every plane and writes cubes.** It measured plane 0 and wrote 2d images. The background and the noise have the shape of the input, and each plane is measured on its own, with the same grid and box. `--slice` gives the images of one plane, as before, and an input of one plane gives images as before, whatever axes it has. `--compress` on a cube is refused with an error: give `--slice` with it
+- In Python this is the new function `BANE.filter_cube`, which writes the two cubes and returns their names. `filter_image` is not changed, and measures the first plane when none is given. Both use the new `BANE.filter_plane`, which measures an image that is in memory
+- One plane is in memory at a time. The cubes are written under other names and renamed when they are complete, so a run that fails or is stopped leaves no cube that is partly written
+- Each plane of the cubes is identical to the maps that `filter_image` gives for that plane. The files that `--slice` writes are the same for an image of floats. For an image of scaled integers they differ by a part in a million, as they keep the scaling of the image and the cubes do not. A cube of 8 planes of 4096 by 4096 pixels takes 11.8 s and 903 MB with 12 cores, where the 8 runs of `--slice` take 18.7 s, and 835 MB each
+- The cubes hold their values as 32 bit floats that are not scaled, so they have no `BSCALE`, `BZERO` or `BLANK`. The images of one plane are written as before
+- `--slice` counts the planes over all the axes beyond the first two, in the order that they lie in the file. A slice of 0 or more is the number that it was wherever it worked. It now reaches the planes of an image whose third axis is a stokes axis of length 1 and whose channels are along the fourth, which was an error above plane 0, and those of an image with two long axes. `fits_tools.plane_shape` and `fits_tools.plane_index` are the new functions that say which plane is which
+- **`--slice` has to be 0 or more, in `BANE` and in `aegean`.** A negative slice is refused as an error of the command line, where it counted back from the last plane. In Python, a negative `cube_index` still counts back, now from the last of all the planes: for an image of four axes it counted back along the third axis only, in the first plane of the fourth
+- `--slice` is ignored for an image of two axes, in `BANE` and in `aegean`, as it was before: there is no plane to choose. An image of more than two axes has to have the plane that is asked for, even if it has only one
+
+Aegean
+- **`aegean --slice` reads the plane of the same number from a background or noise map that is a cube.** It read plane 0 of the map whatever the slice was, with no warning. A map of one plane is used as before. A map that has neither one plane nor as many as the image is now refused with an error, where its plane 0 was used
+- `aegean --slice` counts the planes as BANE does. In Python, an image of more than two axes is read at its first plane when `cube_index` is not given, which stopped `SourceFinder.find_sources_in_image` and `fits_tools.load_image_band` with `IndexError: Illegal index None`
+
+BANE_fft
+- **Faster, by about 13 times with a step of 4 and a box of 49** (what flint uses to match BANE with a grid of 16 and a box of 196), and by about 2 times with the default options. The peak memory is about 2.6 times the image, instead of 4.4
+- The boxes that the first round clips against are at least a quarter of their size apart. They used to be one step apart, so that with a small step they were nearly all of the same pixels, and took over 90% of the time
+- Only the pixels that are smoothed are clipped, instead of all of them. The upsampling interpolates each row of its grid once
+- **This changes the maps a little**, as other random numbers fill the clipped pixels: in the test image by about as much as another `--seed` does. Around sources that are nearly too large to be clipped they can change more. Without clipped pixels the maps are the same
+- `bane_round` takes the downsampled image, and no longer has the argument `step_size_pix`. `local_seed` returns its maps at every `step` pixels, and not at every pixel
+
 ### December 23 2026
 
 Aegean
