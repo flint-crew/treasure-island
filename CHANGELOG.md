@@ -7,6 +7,7 @@ BANE
 - Each plane of the cubes is identical to the maps of `--slice` for that plane. A cube of 8 planes of 4096 by 4096 pixels takes 11.8 s and 903 MB with 12 cores, where the 8 runs of `--slice` take 18.7 s, and 835 MB each
 - The cubes hold their values as 32 bit floats that are not scaled, so they have no `BSCALE`, `BZERO` or `BLANK`. The images of one plane are written as before
 - `--slice` counts the planes over all the axes beyond the first two, in the order that they lie in the file. It is the number that it was wherever it worked. It now reaches the planes of an image whose third axis is a stokes axis of length 1 and whose channels are along the fourth, which was an error above plane 0, and those of an image with two long axes. `fits_tools.plane_shape` and `fits_tools.plane_index` are the new functions that say which plane is which
+- `--slice` is ignored for an image of two axes, in `BANE` and in `aegean`, as it was before: there is no plane to choose. An image of more than two axes has to have the plane that is asked for, even if it has only one
 
 Aegean
 - **`aegean --slice` reads the plane of the same number from a background or noise map that is a cube.** It read plane 0 of the map whatever the slice was, with no warning. A map of one plane is used as before. A map that has neither one plane nor as many as the image is now refused with an error, where its plane 0 was used

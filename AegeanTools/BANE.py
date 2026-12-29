@@ -417,7 +417,8 @@ def filter_image(
     header = fits.getheader(im_name)
     shape = (header["NAXIS2"], header["NAXIS1"])
     planes = math.prod(fits_tools.plane_shape(header))
-    if cube_index >= planes:
+    # an image of two axes has no plane to choose, so the index is ignored
+    if header["NAXIS"] > 2 and cube_index >= planes:
         logger.error(f"The image has {planes} planes but index {cube_index} was passed")
         return None
 

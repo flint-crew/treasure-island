@@ -106,6 +106,16 @@ def test_a_slice_of_a_cube_gives_images(cube, monkeypatch):
                 raise AssertionError(f"{kind} of slice {index} is wrong")
 
 
+def test_a_slice_of_a_2d_image_is_ignored(cube, monkeypatch):
+    """An image of two axes is measured whatever the slice, as it always was"""
+    if run(monkeypatch, "plane1.fits", "--slice", "2", "--out", "sliced") != 0:
+        raise AssertionError("BANE failed")
+    run(monkeypatch, "plane1.fits")
+    for kind, found, expected in zip(["bkg", "rms"], maps("sliced"), maps("plane1")):
+        if not np.array_equal(found, expected, equal_nan=True):
+            raise AssertionError(f"{kind} is wrong with a slice")
+
+
 @pytest.mark.parametrize("name", ["small.fits", "small_3D.fits", "small_4D.fits"])
 def test_one_plane_gives_images(name, monkeypatch):
     """An input of one plane gives images, whatever axes it has"""

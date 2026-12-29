@@ -291,7 +291,8 @@ def plane_index(header: fits.Header, plane: int | None) -> tuple[int, ...]:
 
     plane : int or None
         The number of the plane. A negative number counts back from the last
-        plane, and None is the first plane.
+        plane, and None is the first plane. It is ignored for an image of two
+        axes, which has no plane to choose.
 
     Returns
     -------
@@ -302,9 +303,11 @@ def plane_index(header: fits.Header, plane: int | None) -> tuple[int, ...]:
     Raises
     ------
     IndexError
-        If the image has no such plane.
+        If an image of more than two axes has no such plane.
     """
     shape = plane_shape(header)
+    if not shape:
+        return ()
     count = math.prod(shape)
     number = 0 if plane is None else int(plane)
     if not -count <= number < count:

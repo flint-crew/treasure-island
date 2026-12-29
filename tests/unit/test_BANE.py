@@ -158,6 +158,18 @@ def test_slice():
         raise AssertionError("BANE didn't die safely with cube_index=3")
 
 
+def test_slice_is_ignored_for_a_2d_image():
+    """An image of two axes has no plane to choose, so it is measured whatever the slice"""
+    fname = "tests/test_files/1904-66_SIN.fits"
+    expected = BANE.filter_image(fname, out_base=None, cores=2)
+    for index in [1, 7]:
+        found = BANE.filter_image(fname, out_base=None, cores=2, cube_index=index)
+        if found is None:
+            raise AssertionError(f"the image was not measured with cube_index={index}")
+        if not np.array_equal(found, expected, equal_nan=True):
+            raise AssertionError(f"the maps are wrong with cube_index={index}")
+
+
 # the axes beyond the image, as numpy has them: a cube, a cube with a stokes
 # axis before and after its channels, and two stokes of three channels
 LAYOUTS = [(3,), (1, 3), (3, 1), (2, 3)]

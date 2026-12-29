@@ -208,13 +208,32 @@ def test_load_image_band_hdu_index():
 
 
 def test_planes_of_a_2d_image():
-    """An image of two axes has one plane, and no index before its rows"""
+    """
+    An image of two axes has one plane, and no index before its rows. There is
+    no plane to choose, so the number of a plane is ignored, as it was before
+    the planes were counted
+    """
     header = fits.PrimaryHDU(np.zeros((5, 7))).header
     if fits_tools.plane_shape(header) != ():
         raise AssertionError("a 2d image has no axes beyond the image")
-    for plane in (0, None, -1):
+    for plane in (0, None, -1, 1, 7):
         if fits_tools.plane_index(header, plane) != ():
             raise AssertionError(f"plane {plane} of a 2d image has an index")
+    filename = "tests/test_files/1904-66_SIN.fits"
+    if fits.getheader(filename)["NAXIS"] != 2:
+        raise AssertionError("the test image is not a 2d image")
+    expected, _ = fits_tools.load_image_band(filename)
+    for plane in (None, 1, 7):
+        loaded, _ = fits_tools.load_image_band(filename, cube_index=plane)
+        if not np.array_equal(loaded, expected, equal_nan=True):
+            raise AssertionError(f"the image was not loaded for plane {plane}")
+
+
+def test_a_plane_of_one_is_not_a_2d_image():
+    """An image with a third axis of length 1 has one plane, and no other"""
+    header = fits.PrimaryHDU(np.zeros((1, 5, 7))).header
+    if fits_tools.plane_index(header, 0) != (0,):
+        raise AssertionError("the only plane is not at 0")
     with pytest.raises(IndexError):
         fits_tools.plane_index(header, 1)
 
