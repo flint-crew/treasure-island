@@ -6,27 +6,36 @@ The Aegean source finding program.
 from __future__ import annotations
 
 import copy
-import math
 import multiprocessing
 import os
+from collections.abc import Sequence
+from concurrent.futures import Executor
+from typing import Any, TextIO
 
 import lmfit
 import numpy as np
 from astropy.io import fits
-from scipy.ndimage import find_objects, label, maximum_filter, minimum_filter
-from tqdm import tqdm
+from numpy.typing import NDArray
+from scipy.ndimage import find_objects, label
 
-from . import __version__, _island_fit, cluster, fits_tools, flags
+from . import __version__ as __version__
+from . import _finding, _image_data, _island_fit
+from . import cluster as cluster
+from . import flags as flags
 from ._island_fit import CC2FHWM as CC2FHWM
 from ._island_fit import FWHM2CC as FWHM2CC
 from .angle_tools import bear as bear
 from .angle_tools import dec2dms as dec2dms
 from .angle_tools import dec2hms as dec2hms
 from .angle_tools import gcd as gcd
-from .BANE import filter_image, get_step_size
-from .catalogs import load_table, table_to_source_list
-from .exceptions import AegeanError, AegeanNaNModelError
-from .fits_tools import load_image_band, write_fits
+from .BANE import filter_image as filter_image
+from .BANE import get_step_size as get_step_size
+from .catalogs import load_table as load_table
+from .catalogs import table_to_source_list as table_to_source_list
+from .exceptions import AegeanError
+from .exceptions import AegeanNaNModelError as AegeanNaNModelError
+from .fits_tools import load_image_band as load_image_band
+from .fits_tools import write_fits as write_fits
 from .fitting import Bmatrix as Bmatrix
 from .fitting import Cmatrix as Cmatrix
 from .fitting import bias_correct as bias_correct
@@ -34,35 +43,38 @@ from .fitting import covar_errors as covar_errors
 from .fitting import do_lmfit as do_lmfit
 from .fitting import elliptical_gaussian as elliptical_gaussian
 from .fitting import errors as errors
-from .fitting import ntwodgaussian_lmfit
+from .fitting import ntwodgaussian_lmfit as ntwodgaussian_lmfit
 from .logging import logger, logging
-from .models import (
-    ComponentSource,
-    DummyLM,
-    IslandFittingData,
-    PixelIsland,
-    SimpleSource,
-    island_itergen,
-)
+from .models import ComponentSource, IslandFittingData, PixelIsland
+from .models import DummyLM as DummyLM
 from .models import IslandSource as IslandSource
+from .models import SimpleSource as SimpleSource
+from .models import island_itergen as island_itergen
 from .msq2 import MarchingSquares as MarchingSquares
 from .regions import Region
 from .wcs_helpers import Beam, WCSHelper
 
 # The imports that are written "name as name" are not used in this module since
-# the fit of an island moved to _island_fit. They could be imported from here
-# before, and other programs may do so. The functions of _island_fit are used
+# the fit of an island moved to _island_fit, and the image and the two ways of
+# finding sources to _image_data and _finding. They could be imported from here
+# before, and other programs may do so. The functions of those modules are used
 # through the module, so that they do not become names of this one.
 
 __author__ = "Paul Hancock"
 
-header = """#Aegean version {0}
-# on dataset: {1}"""
+header = _finding.HEADER
 
 
 def find_islands(
-    im, bkg, rms, seed_clip=5.0, flood_clip=4.0, region=None, wcs=None, log=logger
-):
+    im: NDArray[Any],
+    bkg: NDArray[Any],
+    rms: NDArray[Any],
+    seed_clip: float = 5.0,
+    flood_clip: float = 4.0,
+    region: Region | None = None,
+    wcs: WCSHelper | None = None,
+    log: logging.Logger | None = logger,
+) -> list[PixelIsland]:
     """
     This function designed to be run as a stand alone process
 
@@ -123,7 +135,7 @@ def find_islands(
         # obey seed clip constraint
         if np.any(snr[xmin:xmax, ymin:ymax] > seed_clip):
             # obey region constraint
-            if region is not None:
+            if region is not None and wcs is not None:
                 y, x = np.where(snr[xmin:xmax, ymin:ymax] >= flood_clip)
                 yx = list(zip(y + ymin, x + xmin))
                 ra, dec = wcs.wcs.wcs_pix2world(yx, 1).transpose()
@@ -161,8 +173,17 @@ class SourceFinder:
     """
     The Aegean source finding algorithm
 
+    The image and its maps are an :class:`AegeanTools._image_data.ImageData`,
+    and the work is done by the functions of :mod:`AegeanTools._finding`. This
+    class keeps the image between calls, and has the steps of the fit that a
+    subclass can replace as methods.
+
     Attributes
     ----------
+    image : :class:`AegeanTools._image_data.ImageData` or None
+        The image and its maps, once they are loaded. The attributes below
+        are those of the image, and are None until then.
+
     img, rmsimg, bkgimg : :class:`numpy.ndarray`
         The image, noise, and background maps.
 
@@ -199,84 +220,59 @@ class SourceFinder:
       List of sources that have been found/measured.
     """
 
-    def __init__(self, **kwargs):
-        # self.global_data = GlobalFittingData()
-        self.img = None
-        self.dcurve = None
-        self.rmsimg = None
-        self.bkgimg = None
-        self.header = None
-        self.beam = None
-        self.dtype = None
-        self.region = None
-        self.wcshelper = None
+    def __init__(self, **kwargs: Any) -> None:
+        self.image: _image_data.ImageData | None = None
         self.blank = False
         self.docov = True
         self.dobias = False
-        self.cube_index = 0
+        self.sources: list[_finding.Source] = []
 
-        self.sources = []
+    def _loaded(self) -> _image_data.ImageData:
+        """The image, which has to be loaded"""
+        if self.image is None:
+            raise AegeanError("No image has been loaded")
+        return self.image
 
-        # # allow the passing of parameters while being lazy programmer
-        # for k in kwargs:
-        #     if hasattr(self, k):
-        #         setattr(self, k, kwargs[k])
-        #     else:
-        #         print("{0} supplied but ignored".format(k))
-        return
+    # What the image holds, as it could be read from here before
+    @property
+    def img(self) -> NDArray[Any] | None:
+        return None if self.image is None else self.image.img
 
-    def _gen_flood_wrap(self, data, rmsimg, innerclip, outerclip=None, domask=False):
-        """
-        Generator function.
-        Segment an image into islands and return one island at a time.
+    @property
+    def bkgimg(self) -> NDArray[Any] | None:
+        return None if self.image is None else self.image.bkgimg
 
-        Needs to work for entire image, and also for components
-        within an island.
+    @property
+    def rmsimg(self) -> NDArray[Any] | None:
+        return None if self.image is None else self.image.rmsimg
 
-        Parameters
-        ----------
-        data : 2d-array
-          Image array.
+    @property
+    def dcurve(self) -> NDArray[np.int8] | None:
+        return None if self.image is None else self.image.dcurve
 
-        rmsimg : 2d-array
-          Noise image.
+    @property
+    def header(self) -> fits.Header | None:
+        return None if self.image is None else self.image.header
 
-        innerclip, outerclip :float
-          Seed (inner) and flood (outer) clipping values.
+    @property
+    def wcshelper(self) -> WCSHelper | None:
+        return None if self.image is None else self.image.wcshelper
 
-        domask : bool
-          If True then look for a region mask in globals,
-          only return islands that are within the region.
-          Default = False.
+    @property
+    def beam(self) -> Beam | None:
+        return None if self.image is None else self.image.beam
 
-        Yields
-        ------
-        data_box : 2d-array
-          A island of sources with subthreshold values masked.
+    @property
+    def dtype(self) -> type | None:
+        return None if self.image is None else self.image.dtype
 
-        xmin, xmax, ymin, ymax : int
-          The corners of the data_box within the initial data array.
-        """
+    @property
+    def region(self) -> Region | None:
+        return None if self.image is None else self.image.region
 
-        if outerclip is None:
-            outerclip = innerclip
-        for data_box, xmin, xmax, ymin, ymax in _island_fit.flood(
-            data, rmsimg, innerclip, outerclip
-        ):
-            if domask and (self.region is not None):
-                snr = abs(data[xmin:xmax, ymin:ymax]) / rmsimg[xmin:xmax, ymin:ymax]
-                y, x = np.where(snr >= outerclip)
-                # convert indices of this sub region to indices in
-                # the greater image
-                yx = list(zip(y + ymin, x + xmin))
-                ra, dec = self.wcshelper.wcs.wcs_pix2world(yx, 1).transpose()
-                mask = self.region.sky_within(ra, dec, degin=True)
-                # if there are no un-masked pixels within the region
-                # then we skip this island.
-                if not np.any(mask):
-                    continue
-                logger.debug(f"Mask {mask}")
-            yield data_box, xmin, xmax, ymin, ymax
+    @property
+    def cube_index(self) -> int | None:
+        return 0 if self.image is None else self.image.cube_index
 
     ##
     # Estimating parameters, converting params -> sources,
@@ -284,14 +280,14 @@ class SourceFinder:
     ##
     def estimate_lmfit_parinfo(
         self,
-        data,
-        rmsimg,
-        curve,
-        innerclip,
-        outerclip=None,
-        offsets=(0, 0),
-        max_summits=None,
-    ):
+        data: NDArray[np.floating[Any]],
+        rmsimg: NDArray[np.floating[Any]],
+        curve: NDArray[np.int8],
+        innerclip: float,
+        outerclip: float | None = None,
+        offsets: tuple[int, int] = (0, 0),
+        max_summits: int | None = None,
+    ) -> lmfit.Parameters | None:
         """
         Estimates the number of sources in an island and returns
         initial parameters for the fit as well as limits on those parameters.
@@ -332,10 +328,16 @@ class SourceFinder:
             outerclip=outerclip,
             origin=offsets,
             max_summits=max_summits,
-            wcshelper=self.wcshelper,
+            wcshelper=self._loaded().wcshelper,
         )
 
-    def result_to_components(self, result, model, island_data, isflags):
+    def result_to_components(
+        self,
+        result: _finding.FitResult,
+        model: lmfit.Parameters,
+        island_data: IslandFittingData,
+        isflags: int,
+    ) -> list[_finding.Source]:
         """
         Convert fitting results into a set of components
 
@@ -359,89 +361,47 @@ class SourceFinder:
         sources : list
           A list of components, and islands if requested.
         """
-        xmin, xmax, ymin, ymax = island_data.offsets
-        box = slice(int(xmin), int(xmax)), slice(int(ymin), int(ymax))
-        rms = self.rmsimg[box]
-        bkg = self.bkgimg[box]
-
-        sources = _island_fit.to_components(
-            result=result,
-            model=model,
-            isle_num=island_data.isle_num,
-            xmin=xmin,
-            ymin=ymin,
-            is_flag=isflags,
-            bkg=bkg,
-            rms=rms,
-            wcshelper=self.wcshelper,
+        return _finding.components_of_fit(
+            self._loaded(), result, model, island_data, isflags, blank=self.blank
         )
-
-        if self.blank:
-            outerclip = island_data.scalars[1]
-            _island_fit.blank_island(
-                image=self.img,
-                idata=island_data.i,
-                rms=rms,
-                outerclip=outerclip,
-                xmin=xmin,
-                ymin=ymin,
-            )
-
-        # calculate the integrated island flux if required
-        if island_data.doislandflux:
-            _, outerclip, _ = island_data.scalars
-            sources.append(
-                _island_fit.to_island_source(
-                    idata=island_data.i,
-                    isle_num=island_data.isle_num,
-                    # an island without components is said to have one
-                    components=max(len(sources), 1),
-                    box=island_data.offsets,
-                    outerclip=outerclip,
-                    bkg=bkg,
-                    rms=rms,
-                    wcshelper=self.wcshelper,
-                )
-            )
-        return sources
 
     ##
     # Setting up 'global' data and calculating bkg/rms
     ##
     def load_globals(
         self,
-        filename,
-        hdu_index=0,
-        bkgin=None,
-        rmsin=None,
-        beam=None,
-        verb=False,
-        rms=None,
-        bkg=None,
-        cores=1,
-        do_curve=False,
-        mask=None,
-        psf=None,
-        blank=False,
-        docov=True,
-        cube_index=None,
-    ):
+        filename: str,
+        hdu_index: int = 0,
+        bkgin: str | None = None,
+        rmsin: str | None = None,
+        beam: Beam | None = None,
+        verb: bool = False,
+        rms: float | None = None,
+        bkg: float | None = None,
+        cores: int | None = 1,
+        do_curve: bool = False,
+        mask: str | Region | None = None,
+        psf: str | None = None,
+        blank: bool = False,
+        docov: bool = True,
+        cube_index: int | None = None,
+    ) -> None:
         """
         Populate the global_data object by loading or calculating
         the various components
 
         Parameters
         ----------
-        filename : str or HDUList
+        filename : str
           Main image which source finding is run on
 
         hdu_index : int
           HDU index of the image within the fits file, default is 0 (first)
 
-        bkgin, rmsin : str or HDUList
-          background and noise image filename or HDUList
+        bkgin, rmsin : str
+          background and noise image filename
 
-        beam : :class:`AegeanTools.fits_image.Beam`
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
           Beam object representing the synthsized beam.
           Will replace what is in the FITS header.
 
@@ -461,8 +421,8 @@ class SourceFinder:
         mask : str or :class:`AegeanTools.regions.Region`
           filename or Region object
 
-        psf : str or HDUList
-          Filename or HDUList of a psf image
+        psf : str
+          Filename of a psf image
 
         blank : bool
           True = blank output image where islands are found.
@@ -477,106 +437,43 @@ class SourceFinder:
 
         """
         # don't reload already loaded data
-        if self.img is not None:
+        if self.image is not None:
             return
 
-        img, header = load_image_band(
-            filename, hdu_index=hdu_index, cube_index=cube_index
+        self.image = _image_data.load_image_data(
+            filename,
+            hdu_index=hdu_index,
+            bkgin=bkgin,
+            rmsin=rmsin,
+            beam=beam,
+            verb=verb,
+            rms=rms,
+            bkg=bkg,
+            cores=cores,
+            do_curve=do_curve,
+            mask=mask,
+            psf=psf,
+            cube_index=cube_index,
         )
-
-        debug = logger.isEnabledFor(logging.DEBUG)
-
-        if mask is not None:
-            # allow users to supply and object instead of a filename
-            if isinstance(mask, Region):
-                self.region = mask
-            elif os.path.exists(mask):
-                logger.info(f"Loading mask from {mask}")
-                self.region = Region.load(mask)
-            else:
-                logger.error(f"File {mask} not found for loading")
-                self.region = None
-
-        self.wcshelper = WCSHelper.from_header(header, beam, psf_file=psf)
-        self.beam = self.wcshelper.beam
-
-        self.img = img
-        self.header = header
-        self.dtype = type(self.img[0][0])
-        self.bkgimg = np.zeros(self.img.shape, dtype=self.dtype)
-        self.rmsimg = np.zeros(self.img.shape, dtype=self.dtype)
-
-        self.cube_index = cube_index
-
-        if do_curve:
-            logger.info("Calculating curvature")
-            # calculate curvature but store it as -1,0,+1
-            dcurve = np.zeros(self.img.shape, dtype=np.int8)
-            peaks = maximum_filter(self.img, size=3)
-            troughs = minimum_filter(self.img, size=3)
-            pmask = np.where(self.img == peaks)
-            tmask = np.where(self.img == troughs)
-            dcurve[pmask] = -1
-            dcurve[tmask] = 1
-            self.dcurve = dcurve
-
-        # if either of rms or bkg images are not supplied
-        # then calculate them both
-        if not (rmsin and bkgin):
-            if verb:
-                logger.info("Calculating background and rms data")
-            self._make_bkg_rms(
-                filename=filename,
-                forced_rms=rms,
-                forced_bkg=bkg,
-                cores=cores,
-            )
-
-        # replace the calculated images with input versions,
-        # if the user has supplied them.
-        if bkgin:
-            if verb:
-                logger.info(f"Loading background data from file {bkgin}")
-            self.bkgimg = self._load_aux_image(img, bkgin)
-        if rmsin:
-            if verb:
-                logger.info(f"Loading rms data from file {rmsin}")
-            self.rmsimg = self._load_aux_image(img, rmsin)
-
-        # subtract the background image from the data image and save
-        if verb and debug:
-            logger.debug(f"Data max is {np.nanmax(img)}")
-            logger.debug("Doing background subtraction")
-        img -= self.bkgimg
-        self.img = img
-        if verb and debug:
-            logger.debug(f"Data max is {np.nanmax(img)}")
-
         self.blank = blank
         self.docov = docov
 
         # Default to false until I can verify that this is working
         self.dobias = False
 
-        # check if the WCS is galactic
-        if "lon" in self.header["CTYPE1"].lower():
-            logger.info("Galactic coordinates detected and noted")
-            SimpleSource.galactic = True
-        return
-
     def save_background_files(
         self,
-        image_filename,
-        hdu_index=0,
-        bkgin=None,
-        rmsin=None,
-        beam=None,
-        rms=None,
-        bkg=None,
-        cores=1,
-        outbase=None,
-        cube_index=None,
-    ):
+        image_filename: str,
+        hdu_index: int = 0,
+        bkgin: str | None = None,
+        rmsin: str | None = None,
+        beam: Beam | None = None,
+        rms: float | None = None,
+        bkg: float | None = None,
+        cores: int | None = 1,
+        outbase: str | None = None,
+        cube_index: int | None = None,
+    ) -> None:
         """
         Generate and save the background and RMS maps as FITS files.
         They are saved in the current directly as aegean-background.fits
@@ -584,17 +481,17 @@ class SourceFinder:
 
         Parameters
         ----------
-        image_filename : str or HDUList
+        image_filename : str
           Input image.
 
         hdu_index : int
           If fits file has more than one hdu, it can be specified here.
           Default = 0.
 
-        bkgin, rmsin : str or HDUList
-          Background and noise image filename or HDUList
+        bkgin, rmsin : str
+          Background and noise image filename
 
-        beam : :class:`AegeanTools.fits_image.Beam`
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
           Beam object representing the synthsized beam.
           Will replace what is in the FITS header.
 
@@ -627,55 +524,11 @@ class SourceFinder:
             do_curve=True,
             cube_index=cube_index,
         )
-        img = self.img
-        bkgimg, rmsimg = self.bkgimg, self.rmsimg
-        curve = np.array(self.dcurve, dtype=bkgimg.dtype)
-        # mask these arrays have the same mask the same as the data
-        mask = np.where(np.isnan(img))
-        bkgimg[mask] = np.nan
-        rmsimg[mask] = np.nan
-        curve[mask] = np.nan
-
-        # Generate the new FITS files by copying the existing HDU
-        # and assigning new data. This gives the new files the same
-        # WCS projection and other header fields.
-        header = self.header
-        # Set the ORIGIN to indicate Aegean made this file
-        header["ORIGIN"] = f"Aegean {__version__}"
-        for c in [
-            "CRPIX3",
-            "CRPIX4",
-            "CDELT3",
-            "CDELT4",
-            "CRVAL3",
-            "CRVAL4",
-            "CTYPE3",
-            "CTYPE4",
-        ]:
-            if c in header:
-                del header[c]
-
         if outbase is None:
             outbase, _ = os.path.splitext(os.path.basename(image_filename))
-        noise_out = outbase + "_rms.fits"
-        background_out = outbase + "_bkg.fits"
-        curve_out = outbase + "_crv.fits"
-        snr_out = outbase + "_snr.fits"
+        _image_data.write_background_files(self._loaded(), outbase)
 
-        write_fits(bkgimg, header, background_out)
-        logger.info(f"Wrote {background_out}")
-
-        write_fits(rmsimg, header, noise_out)
-        logger.info(f"Wrote {noise_out}")
-
-        write_fits(curve, header, curve_out)
-        logger.info(f"Wrote {curve_out}")
-
-        write_fits(img / rmsimg, header, snr_out)
-        logger.info(f"Wrote {snr_out}")
-        return
-
-    def save_image(self, outname):
+    def save_image(self, outname: str) -> None:
         """
         Save the image data.
         This is probably only useful if the image data has been blanked.
@@ -685,411 +538,12 @@ class SourceFinder:
         outname : str
           Name for the output file.
         """
-        header = self.header
-        header["ORIGIN"] = f"Aegean {__version__}"
-        # delete some axes that we aren't going to need
-        for c in [
-            "CRPIX3",
-            "CRPIX4",
-            "CDELT3",
-            "CDELT4",
-            "CRVAL3",
-            "CRVAL4",
-            "CTYPE3",
-            "CTYPE4",
-        ]:
-            if c in header:
-                del header[c]
-        write_fits(self.img, header, outname)
-        logger.info(f"Wrote {outname}")
-        return
-
-    def _make_bkg_rms(self, filename, forced_rms=None, forced_bkg=None, cores=None):
-        """
-        Calculate an rms image and a bkg image.
-
-        Parameters
-        ----------
-        filename : str
-          Path of the image file.
-
-        forced_rms : float
-          The rms of the image.
-          If None:  calculate the rms level (default).
-          Otherwise assume a constant rms.
-
-        forced_bkg : float
-          The background level of the image.
-          If None: calculate the background level (default).
-          Otherwise assume a constant background.
-
-        cores: int
-          Number of cores to use if different from what is autodetected.
-
-        """
-        if forced_rms is not None:
-            logger.info(f"Forcing rms = {forced_rms}")
-            self.rmsimg[:] = forced_rms
-        if forced_bkg is not None:
-            logger.info(f"Forcing bkg = {forced_bkg}")
-            self.bkgimg[:] = forced_bkg
-
-        # If we known both the rms and the bkg then there is nothing to compute
-        if (forced_rms is not None) and (forced_bkg is not None):
-            return
-
-        # use the BANE background/rms calculation
-        step_size = get_step_size(self.header)
-        box_size = (5 * step_size[0], 5 * step_size[1])
-
-        bkg, rms = filter_image(
-            im_name=filename,
-            out_base=None,
-            step_size=step_size,
-            box_size=box_size,
-            cores=cores,
-            cube_index=self.cube_index,
-        )
-        if forced_rms is None:
-            self.rmsimg = rms
-        if forced_bkg is None:
-            self.bkgimg = bkg
-
-        return
-
-    def _load_aux_image(self, image, auxfile):
-        """
-        Load a fits file (bkg/rms/curve) and make sure that
-        it is the same shape as the main image.
-
-        A file with as many planes as the main image has, such as the cubes
-        that BANE makes from a cube, is read at the plane of the main image
-        that is being used.
-
-        Parameters
-        ----------
-        image : :class:`numpy.ndarray`
-          The main image that has already been loaded.
-
-        auxfile : str
-          The auxiliary file to be loaded.
-
-        Returns
-        -------
-        aux : :class:`numpy.ndarray`
-          The loaded image.
-        """
-        plane = _plane_of_map(self.header, fits.getheader(auxfile), self.cube_index)
-        auximg, _ = load_image_band(auxfile, cube_index=plane)
-
-        if auximg.shape != image.shape:
-            logger.error(f"file {auxfile} is not the same size as the image map")
-            logger.error(f"{auxfile}= {auximg.shape}, image = {image.shape}")
-            raise AegeanError(f"file {auxfile} is not the same size as the image map")
-            # sys.exit(1)
-        return auximg
+        _image_data.write_image(self._loaded(), outname)
 
     ##
     # Fitting and refitting
     ##
-    def _refit_islands(self, group, stage, outerclip=None, istart=0):
-        """
-        Do island refitting (priorized fitting) on a group of islands.
-
-        Parameters
-        ----------
-        group : list
-          A list of components grouped by island.
-
-        stage : int
-          Refitting stage.
-
-        outerclip : float
-          Ignored, placed holder for future development.
-
-        istart : int
-          The starting island number.
-
-        Returns
-        -------
-        sources : list
-          List of sources (and islands).
-        """
-        sources = []
-
-        data = self.img
-        rmsimg = self.rmsimg
-
-        for inum, isle in enumerate(group, start=istart):
-            logger.debug("-=-")
-            logger.debug(f"input island = {isle[0].island}, {len(isle)} components")
-
-            # set up the parameters for each of the sources within the island
-            i = 0
-            params = lmfit.Parameters()
-            shape = data.shape
-            xmin, ymin = shape
-            xmax = ymax = 0
-
-            # island_mask = []
-            src_valid_psf = None
-            # keep track of the sources that are actually being refit
-            # this may be a subset of all sources in the island
-            included_sources = []
-            for src in isle:
-                pixbeam = Beam(*self.wcshelper.get_psf_sky2pix(src.ra, src.dec))
-                # find the right pixels from the ra/dec
-                source_x, source_y = self.wcshelper.sky2pix([src.ra, src.dec])
-                source_x -= 1
-                source_y -= 1
-                x = int(round(source_x))
-                y = int(round(source_y))
-
-                logger.debug(f"pixel location ({source_x:5.2f},{source_y:5.2f})")
-                # reject sources that are outside the image bounds,
-                # or which have nan data/rms values
-                if (
-                    not 0 <= x < shape[0]
-                    or not 0 <= y < shape[1]
-                    or not np.isfinite(data[x, y])
-                    or not np.isfinite(rmsimg[x, y])
-                    or pixbeam is None
-                ):
-                    logger.debug(
-                        f"Source ({src.island},{src.source}) not within usable region: skipping"
-                    )
-                    continue
-                else:
-                    # Keep track of the last source to have a valid psf
-                    # so that we can use it later on
-                    src_valid_psf = src
-                # determine the shape parameters in pixel values
-                _, _, sx, sy, theta = self.wcshelper.sky2pix_ellipse(
-                    [src.ra, src.dec], src.a / 3600, src.b / 3600, src.pa
-                )
-                sx *= FWHM2CC
-                sy *= FWHM2CC
-
-                logger.debug(
-                    f"Source shape [sky coords]  {src.a:5.2f}x{src.b:5.2f}@{src.pa:05.2f}"
-                )
-                logger.debug(
-                    f"Source shape [pixel coords] {sx:4.2f}x{sy:4.2f}@{theta:05.2f}"
-                )
-
-                # choose a region that is 2x the major axis of the source,
-                # 4x semimajor axis a
-                width = 4 * sx
-                ywidth = int(round(width)) + 1
-                xwidth = int(round(width)) + 1
-
-                # adjust the size of the island to include this source. The
-                # box is of whole pixels, as the positions of the model are
-                # counted from its first pixel: a division that leaves half a
-                # pixel puts every source half a pixel from where it is
-                xmin = min(xmin, max(0, x - xwidth // 2))
-                ymin = min(ymin, max(0, y - ywidth // 2))
-                xmax = max(xmax, min(shape[0], x + xwidth // 2 + 1))
-                ymax = max(ymax, min(shape[1], y + ywidth // 2 + 1))
-
-                s_lims = [0.8 * min(sx, pixbeam.b * FWHM2CC), max(sy, sx) * 1.25]
-
-                # Set up the parameters for the fit, including constraints
-                prefix = f"c{i}_"
-                params.add(prefix + "amp", value=src.peak_flux, vary=True)
-                # for now the xo/yo are locations within the main image,
-                # we correct this later
-                params.add(
-                    prefix + "xo",
-                    value=source_x,
-                    min=source_x - sx / 2.0,
-                    max=source_x + sx / 2.0,
-                    vary=stage >= 2,
-                )
-                params.add(
-                    prefix + "yo",
-                    value=source_y,
-                    min=source_y - sy / 2.0,
-                    max=source_y + sy / 2.0,
-                    vary=stage >= 2,
-                )
-                params.add(
-                    prefix + "sx",
-                    value=sx,
-                    min=s_lims[0],
-                    max=s_lims[1],
-                    vary=stage >= 3,
-                )
-                params.add(
-                    prefix + "sy",
-                    value=sy,
-                    min=s_lims[0],
-                    max=s_lims[1],
-                    vary=stage >= 3,
-                )
-                params.add(prefix + "theta", value=theta, vary=stage >= 3)
-                params.add(prefix + "flags", value=0, vary=False)
-                # this source is being refit so add it to the list
-                included_sources.append(src)
-                i += 1
-
-                # TODO: Allow this mask to be used in conjunction with
-                # the FWHM mask that is defined further on
-
-            if i == 0:
-                logger.debug(f"No sources found in island {src.island}")
-                continue
-            params.add("components", value=i, vary=False)
-            # params.components = i
-            logger.debug(f" {i} components being fit")
-            # now we correct the xo/yo positions to be
-            # relative to the sub-image
-            logger.debug(f"xmxxymyx {xmin} {xmax} {ymin} {ymax}")
-            for i in range(int(params["components"].value)):
-                prefix = f"c{i}_"
-                # must update limits before the value as limits are
-                # enforced when the value is updated
-                params[prefix + "xo"].min -= xmin
-                params[prefix + "xo"].max -= xmin
-                params[prefix + "xo"].value -= xmin
-                params[prefix + "yo"].min -= ymin
-                params[prefix + "yo"].max -= ymin
-                params[prefix + "yo"].value -= ymin
-            # logger.debug(params)
-            # don't fit if there are no sources
-            if params["components"].value < 1:
-                logger.info(f"Island {src.island} has no components")
-                continue
-
-            # this .copy() will stop us from modifying the parent region when
-            # we later apply our mask.
-            idata = data[int(xmin) : int(xmax), int(ymin) : int(ymax)].copy()
-            # now convert these back to indices within the idata region
-            # island_mask = np.array([(x-xmin, y-ymin) for x,y in island_mask])
-
-            allx, ally = np.indices(idata.shape)
-            # mask to include pixels that are withn the FWHM
-            # of the sources being fit
-            mask_params = copy.deepcopy(params)
-            for i in range(int(mask_params["components"].value)):
-                prefix = f"c{i}_"
-                mask_params[prefix + "amp"].value = 1
-            mask_model = ntwodgaussian_lmfit(mask_params)
-            mask = np.where(mask_model(allx.ravel(), ally.ravel()) <= 0.1)
-            mask = allx.ravel()[mask], ally.ravel()[mask]
-            del mask_params
-
-            idata[mask] = np.nan
-
-            mx, my = np.where(np.isfinite(idata))
-            non_nan_pix = len(mx)
-            total_pix = len(allx.ravel())
-            logger.debug("island extracted:")
-            logger.debug(f" x[{xmin}:{xmax}] y[{ymin}:{ymax}]")
-            logger.debug(f" max = {np.nanmax(idata)}")
-            logger.debug(
-                f" total {total_pix}, masked {total_pix - non_nan_pix}, not masked {non_nan_pix}"
-            )
-
-            # Check to see that each component has some data within
-            # the central 3x3 pixels of it's location
-            # If not then we don't fit that component
-            for i in range(int(params["components"].value)):
-                prefix = f"c{i}_"
-                # figure out a box around the center of this
-                cx, cy = (
-                    params[prefix + "xo"].value,
-                    params[prefix + "yo"].value,
-                )  # central pixel coords
-                logger.debug(f" comp {i}")
-                logger.debug(f"  x0, y0 {cx} {cy}")
-                xmx = int(round(np.clip(cx + 2, 0, idata.shape[0])))
-                xmn = int(round(np.clip(cx - 1, 0, idata.shape[0])))
-                ymx = int(round(np.clip(cy + 2, 0, idata.shape[1])))
-                ymn = int(round(np.clip(cy - 1, 0, idata.shape[1])))
-                square = idata[xmn:xmx, ymn:ymx]
-                # if there are no not-nan pixels in this region
-                # then don't vary any parameters
-                if not np.any(np.isfinite(square)):
-                    logger.debug(f" not fitting component {i}")
-                    params[prefix + "amp"].value = np.nan
-                    for p in ["amp", "xo", "yo", "sx", "sy", "theta"]:
-                        params[prefix + p].vary = False
-                        params[prefix + p].stderr = np.nan
-                        # the above results in an error of -1 later on
-                    params[prefix + "flags"].value |= flags.NOTFIT
-
-            # determine the number of free parameters and
-            # if we have enough data for a fit
-            nfree = np.count_nonzero([params[p].vary for p in params.keys()])
-            logger.debug(params)
-            if nfree < 1:
-                logger.debug(" Island has no components to fit")
-                result = DummyLM()
-                model = params
-            else:
-                if non_nan_pix < nfree:
-                    logger.debug(
-                        f"More free parameters {nfree} than available pixels {non_nan_pix}"
-                    )
-                    if non_nan_pix >= params["components"].value:
-                        logger.debug("Fixing all parameters except amplitudes")
-                        for p in params.keys():
-                            if "amp" not in p:
-                                params[p].vary = False
-                    else:
-                        logger.debug(" no not-masked pixels, skipping")
-                    continue
-
-                # do the fit
-                # if the pixel beam is not valid, then recalculate using
-                # the location of the last source to have a valid psf
-                if pixbeam is None:
-                    if src_valid_psf is not None:
-                        pixbeam = self.wcshelper.get_pixbeam(
-                            src_valid_psf.ra, src_valid_psf.dec
-                        )
-                    else:
-                        logger.critical("Cannot determine pixel beam")
-                errs = np.nanmax(rmsimg[int(xmin) : int(xmax), int(ymin) : int(ymax)])
-                fit = _island_fit.fit_pixels(
-                    idata, params, pixbeam=pixbeam, noise=errs, docov=self.docov
-                )
-                result, model = fit.result, fit.model
-
-            # convert the results to a source object
-            offsets = (xmin, xmax, ymin, ymax)
-            # TODO allow for island fluxes in the refitting.
-            island_data = IslandFittingData(
-                inum, i=idata, offsets=offsets, doislandflux=False, scalars=(4, 4, None)
-            )
-            new_src = self.result_to_components(result, model, island_data, src.flags)
-
-            for ns, s in zip(new_src, included_sources):
-                # preserve the uuid so we can do exact
-                # matching between catalogs
-                ns.uuid = s.uuid
-
-                # flag the sources as having been priorized
-                ns.flags |= flags.PRIORIZED
-
-                # if the position wasn't fit then copy the errors
-                # from the input catalog
-                if stage < 2:
-                    ns.err_ra = s.err_ra
-                    ns.err_dec = s.err_dec
-                    ns.flags |= flags.FIXED2PSF
-
-                # if the shape wasn't fit then copy the errors
-                # from the input catalog
-                if stage < 3:
-                    ns.err_a = s.err_a
-                    ns.err_b = s.err_b
-                    ns.err_pa = s.err_pa
-            sources.extend(new_src)
-        return sources
-
-    def _fit_island(self, island_data):
+    def _fit_island(self, island_data: IslandFittingData) -> list[_finding.Source]:
         """
         Take an Island, do all the parameter estimation and fitting.
 
@@ -1104,83 +558,56 @@ class SourceFinder:
         sources : list
           The sources that were fit.
         """
-
-        island = _island_fit.make_island(
-            island_data, self.img, self.bkgimg, self.rmsimg, self.wcshelper
-        )
-        if island is None:
-            return []
-
-        innerclip, outerclip, max_summits = island_data.scalars
-        options = _island_fit.FitOptions(
-            innerclip=innerclip,
-            outerclip=outerclip,
-            max_summits=max_summits,
-            docov=self.docov,
-            dobias=self.dobias,
-            doislandflux=island_data.doislandflux,
-        )
-
         # The initial guess and the conversion to sources are methods, which a
         # subclass can replace, so they are the ones that are used
-        def guess(island, options, wcshelper):
-            return self.estimate_lmfit_parinfo(
-                island.data,
-                island.rms,
-                island.curvature,
-                options.innerclip,
-                options.outerclip,
-                offsets=[island.xmin, island.ymin],
-                max_summits=options.max_summits,
-            )
-
-        def convert(island, result, model, is_flag, options, wcshelper):
-            # this blanks the island in the image too, if that was asked for
-            return self.result_to_components(result, model, island_data, is_flag)
-
-        return _island_fit.fit_island(
-            island, options, self.wcshelper, guess=guess, convert=convert
+        return _finding.fit_island_data(
+            self._loaded(),
+            island_data,
+            docov=self.docov,
+            dobias=self.dobias,
+            estimate=self.estimate_lmfit_parinfo,
+            to_components=self.result_to_components,
         )
 
     def find_sources_in_image(
         self,
-        filename,
-        hdu_index=0,
-        outfile=None,
-        rms=None,
-        bkg=None,
-        max_summits=None,
-        innerclip=5,
-        outerclip=4,
-        cores=None,
-        rmsin=None,
-        bkgin=None,
-        beam=None,
-        doislandflux=False,
-        nopositive=False,
-        nonegative=False,
-        mask=None,
-        imgpsf=None,
-        blank=False,
-        docov=True,
-        cube_index=None,
-        progress=True,
-        executor=None,
-    ):
+        filename: str,
+        hdu_index: int = 0,
+        outfile: TextIO | None = None,
+        rms: float | None = None,
+        bkg: float | None = None,
+        max_summits: int | None = None,
+        innerclip: float = 5,
+        outerclip: float = 4,
+        cores: int | None = None,
+        rmsin: str | None = None,
+        bkgin: str | None = None,
+        beam: Beam | None = None,
+        doislandflux: bool = False,
+        nopositive: bool = False,
+        nonegative: bool = False,
+        mask: str | Region | None = None,
+        imgpsf: str | None = None,
+        blank: bool = False,
+        docov: bool = True,
+        cube_index: int | None = None,
+        progress: bool = True,
+        executor: Executor | None = None,
+    ) -> list[_finding.Source]:
         """
         Run the Aegean source finder.
 
 
         Parameters
         ----------
-        filename : str or HDUList
-          Image filename or HDUList.
+        filename : str
+          Image filename.
 
         hdu_index : int
           The index of the FITS HDU (extension).
 
-        outfile : str
-          file for printing catalog
+        outfile : file
+          an open file for printing catalog
           (NOT a table, just a text file of my own design)
 
         rms : float
@@ -1197,12 +624,12 @@ class SourceFinder:
         cores : int
           Number of CPU cores to use. None means all cores.
 
-        rmsin, bkgin : str or HDUList
-          Filename or HDUList for the noise and background images.
+        rmsin, bkgin : str
+          Filename for the noise and background images.
           If either are None, then it will be calculated internally.
 
-        beam : (major, minor, pa)
-          Floats representing the synthesised beam (degrees).
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
+          The synthesised beam (degrees).
           Replaces whatever is given in the FITS header.
           If the FITS header has no BMAJ/BMIN then this is required.
 
@@ -1217,8 +644,8 @@ class SourceFinder:
           The filename of a region file created by MIMAS.
           Islands outside of this region will be ignored.
 
-        imgpsf : str or HDUList
-           Filename or HDUList for a psf image.
+        imgpsf : str
+           Filename for a psf image.
 
         blank : bool
           Cause the output image to be blanked where islands are found.
@@ -1274,9 +701,10 @@ class SourceFinder:
             docov=docov,
             cube_index=cube_index,
         )
+        image = self._loaded()
 
         logger.info(
-            f"beam = {self.beam.a * 3600:5.2f}'' x {self.beam.b * 3600:5.2f}'' at {self.beam.pa:5.2f}deg"
+            f"beam = {image.beam.a * 3600:5.2f}'' x {image.beam.b * 3600:5.2f}'' at {image.beam.pa:5.2f}deg"
         )
         # stop people from doing silly things.
         if outerclip > innerclip:
@@ -1285,36 +713,25 @@ class SourceFinder:
         logger.info(f"floodclip={outerclip}")
 
         islands = find_islands(
-            im=self.img,
-            bkg=np.zeros_like(self.img),
-            rms=self.rmsimg,
+            im=image.img,
+            bkg=np.zeros_like(image.img),
+            rms=image.rmsimg,
             seed_clip=innerclip,
             flood_clip=outerclip,
-            region=self.region,
-            wcs=self.wcshelper,
+            region=image.region,
+            wcs=image.wcshelper,
         )
         logger.info(f"Found {len(islands)} islands")
         logger.info("Begin fitting")
 
-        island_group = []
-        isle_num = 0
-
-        for island in islands:
-            [[xmin, xmax], [ymin, ymax]] = island.bounding_box
-
-            i = copy.deepcopy(self.img[xmin:xmax, ymin:ymax])
-            i[island.mask] = np.nan
-
-            # ignore empty islands
-            # This should now be impossible to trigger
-            if not np.any(np.isfinite(i)):
-                logger.warning("Empty island detected, this should be imposisble.")
-                continue
-            isle_num += 1
-            scalars = (innerclip, outerclip, max_summits)
-            offsets = (xmin, xmax, ymin, ymax)
-            island_data = IslandFittingData(isle_num, i, scalars, offsets, doislandflux)
-            island_group.append(island_data)
+        island_group = _finding.cut_islands(
+            image,
+            islands,
+            innerclip=innerclip,
+            outerclip=outerclip,
+            max_summits=max_summits,
+            doislandflux=doislandflux,
+        )
 
         # An executor fits with the functions of _island_fit. A subclass can
         # replace the two methods that are the steps of the fit, and those
@@ -1330,78 +747,29 @@ class SourceFinder:
             executor = None
 
         # now fit all the islands
-        fitted = []
-        with tqdm(
-            total=isle_num, desc="Fitting Islands:", disable=not progress
-        ) as pbar:
-            if executor is None:
-                for i in island_group:
-                    try:
-                        # update bar as each individual island is fit
-                        pbar.update(1)
-                        fitted.append(self._fit_island(i))
-                    except AegeanNaNModelError:
-                        continue
-            else:
-                made = [
-                    _island_fit.make_island(
-                        i, self.img, self.bkgimg, self.rmsimg, self.wcshelper
-                    )
-                    for i in island_group
-                ]
-                # an island without a beam is not fitted
-                with_beam = [island for island in made if island is not None]
-                pbar.update(len(made) - len(with_beam))
-                options = _island_fit.FitOptions(
-                    innerclip=innerclip,
-                    outerclip=outerclip,
-                    max_summits=max_summits,
-                    docov=self.docov,
-                    dobias=self.dobias,
-                    doislandflux=doislandflux,
-                )
-                fitted = _island_fit.fit_islands(
-                    with_beam,
-                    options,
-                    self.wcshelper,
-                    executor=executor,
-                    progress=pbar.update,
-                )
-                # The islands are blanked once they are all fitted. The fit of
-                # an island does not depend on the others being blanked: only
-                # the pixels next to its own matter, and those are of no other
-                # island. An island without components is not blanked
-                if self.blank:
-                    for island, srcs in zip(with_beam, fitted):
-                        if srcs:
-                            _island_fit.blank_island(
-                                image=self.img,
-                                idata=island.data,
-                                rms=island.rms,
-                                outerclip=outerclip,
-                                xmin=island.xmin,
-                                ymin=island.ymin,
-                            )
-
-        sources = []
-        for srcs in fitted:
-            for src in srcs:
-                # ignore sources that we have been told to ignore
-                if (src.peak_flux > 0 and nopositive) or (
-                    src.peak_flux < 0 and nonegative
-                ):
-                    continue
-                sources.append(src)
+        fitted = _finding.fit_blind(
+            image,
+            island_group,
+            _island_fit.FitOptions(
+                innerclip=innerclip,
+                outerclip=outerclip,
+                max_summits=max_summits,
+                docov=self.docov,
+                dobias=self.dobias,
+                doislandflux=doislandflux,
+            ),
+            blank=self.blank,
+            fit_one=self._fit_island,
+            executor=executor,
+            progress=progress,
+        )
+        sources = _finding.keep_signs(
+            fitted, nopositive=nopositive, nonegative=nonegative
+        )
 
         # Write the output to the output file
         if outfile:
-            print(
-                header.format(__version__, filename),
-                file=outfile,
-            )
-            print(ComponentSource.header, file=outfile)
-            for s in sources:
-                print(str(s), file=outfile)
+            _finding.print_catalogue(outfile, filename, sources)
 
         self.sources.extend(sources)
         logger.info(f"Fit {len(sources)} sources")
@@ -1409,27 +777,27 @@ class SourceFinder:
 
     def priorized_fit_islands(
         self,
-        filename,
-        catalogue,
-        hdu_index=0,
-        outfile=None,
-        bkgin=None,
-        rmsin=None,
-        cores=1,
-        rms=None,
-        bkg=None,
-        beam=None,
-        imgpsf=None,
-        catpsf=None,
-        stage=3,
-        ratio=None,
-        outerclip=3,
-        doregroup=True,
-        regroup_eps=None,
-        docov=True,
-        cube_index=None,
-        progress=True,
-    ):
+        filename: str,
+        catalogue: str | Sequence[ComponentSource],
+        hdu_index: int = 0,
+        outfile: TextIO | None = None,
+        bkgin: str | None = None,
+        rmsin: str | None = None,
+        cores: int | None = 1,
+        rms: float | None = None,
+        bkg: float | None = None,
+        beam: Beam | None = None,
+        imgpsf: str | None = None,
+        catpsf: str | None = None,
+        stage: int = 3,
+        ratio: float | None = None,
+        outerclip: float = 3,
+        doregroup: bool = True,
+        regroup_eps: float | None = None,
+        docov: bool = True,
+        cube_index: int | None = None,
+        progress: bool = True,
+    ) -> list[_finding.Source]:
         """
         Take an input catalog, and image, and optional background/noise images
         fit the flux and ra/dec for each of the given sources, keeping the
@@ -1439,8 +807,8 @@ class SourceFinder:
 
         Parameters
         ----------
-        filename : str or HDUList
-            Image filename or HDUList.
+        filename : str
+            Image filename.
 
         catalogue : str or list
             Input catalogue file name or list of ComponentSource objects.
@@ -1448,12 +816,12 @@ class SourceFinder:
         hdu_index : int
             The index of the FITS HDU (extension).
 
-        outfile : str
-            file for printing catalog
+        outfile : file
+            an open file for printing catalog
             (NOT a table, just a text file of my own design)
 
-        rmsin, bkgin : str or HDUList
-            Filename or HDUList for the noise and background images.
+        rmsin, bkgin : str
+            Filename for the noise and background images.
             If either are None, then it will be calculated internally.
 
         cores : int
@@ -1463,16 +831,16 @@ class SourceFinder:
             Use this rms for the entire image
             (will also assume that background is 0)
 
-        beam : (float, float, float)
-            (major, minor, pa) representing the synthesised beam (degrees).
+        beam : :class:`AegeanTools.wcs_helpers.Beam`
+            The synthesised beam (degrees).
             Replaces whatever is given in the FITS header.
             If the FITS header has no BMAJ/BMIN then this is required.
 
-        imgpsf : str or HDUList
-            Filename or HDUList for a psf image.
+        imgpsf : str
+            Filename for a psf image.
 
-        catpsf : str or HDUList
-            Filename or HDUList for the catalogue psf image.
+        catpsf : str
+            Filename for the catalogue psf image. Not used.
 
         stage : int
             Refitting stage
@@ -1510,8 +878,6 @@ class SourceFinder:
 
         """
 
-        from AegeanTools.cluster import regroup_dbscan
-
         self.load_globals(
             filename,
             hdu_index=hdu_index,
@@ -1528,93 +894,26 @@ class SourceFinder:
             cube_index=cube_index,
         )
 
-        # load the table and convert to an input source list
-        if isinstance(catalogue, str):
-            input_table = load_table(catalogue)
-            input_sources = np.array(table_to_source_list(input_table))
-        else:
-            input_sources = np.array(catalogue)
-
-        if len(input_sources) < 1:
-            logger.debug("No input sources for priorized fitting")
+        # The fits are converted by result_to_components, which a subclass
+        # can replace
+        sources = _finding.fit_priorized(
+            self._loaded(),
+            catalogue,
+            stage=stage,
+            ratio=ratio,
+            doregroup=doregroup,
+            regroup_eps=regroup_eps,
+            docov=self.docov,
+            to_components=self.result_to_components,
+            progress=progress,
+        )
+        if sources is None:
+            # there was nothing to fit
             return []
-
-        # reject sources with missing params
-        ok = True
-        for param in ["ra", "dec", "peak_flux", "a", "b", "pa"]:
-            if np.isnan(getattr(input_sources[0], param)):
-                logger.info(f"Source 0, is missing param '{param}'")
-                ok = False
-        if not ok:
-            logger.error("Missing parameters! Not fitting.")
-            logger.error("Maybe your table is missing or mis-labeled columns?")
-            return []
-        del ok
-
-        # Do the resizing
-        logger.info(f"{len(input_sources)} sources in catalog")
-        sources = cluster.resize(input_sources, ratio=ratio, wcshelper=self.wcshelper)
-        logger.info(f"{len(sources)} sources accepted")
-
-        if len(sources) < 1:
-            logger.debug("No sources accepted for priorized fitting")
-            return []
-
-        # compute eps if it's not defined
-        if regroup_eps is None:
-            # s.a is in arcsec but we assume regroup_eps is in arcmin
-            regroup_eps = 4 * np.mean([s.a / 60 for s in sources])
-        # convert regroup_eps into a value appropriate for a cartesian measure
-        regroup_eps = np.sin(np.radians(regroup_eps / 60))
-        input_sources = sources
-        # redo the grouping if required
-        if doregroup:
-            # TODO: scale eps in some appropriate manner
-            groups = regroup_dbscan(input_sources, eps=regroup_eps)
-        else:
-            groups = list(island_itergen(input_sources))
-
-        logger.info("Begin fitting")
-
-        island_groups = []  # will be a list of groups of islands
-        island_group = []  # will be a list of islands
-        group_size = 20
-
-        for island in groups:
-            island_group.append(island)
-            # If the island group is full queue it for the subprocesses to fit
-            if len(island_group) >= group_size:
-                island_groups.append(island_group)
-                island_group = []
-        # The last partially-filled island group also needs to
-        #  be queued for fitting
-        if len(island_group) > 0:
-            island_groups.append(island_group)
-
-        sources = []
-        with tqdm(
-            total=len(island_groups),
-            desc="Refitting Island Groups",
-            disable=not progress,
-        ) as pbar:
-            for i, g in enumerate(island_groups):
-                # the numbers of the islands go on from one group to the next
-                srcs = self._refit_islands(g, stage, outerclip, istart=i * group_size)
-                # update bar as each individual island is fit
-                pbar.update(1)
-                sources.extend(srcs)
-
-        sources = sorted(sources)
 
         # Write the output to the output file
         if outfile:
-            print(
-                header.format(__version__, filename),
-                file=outfile,
-            )
-            print(ComponentSource.header, file=outfile)
-            for source in sources:
-                print(str(source), file=outfile)
+            _finding.print_catalogue(outfile, filename, sources)
 
         logger.info(f"fit {len(sources)} components")
         self.sources.extend(sources)
@@ -1622,7 +921,7 @@ class SourceFinder:
 
 
 # Helpers
-def fix_shape(source):
+def fix_shape(source: ComponentSource) -> None:
     """
     Ensure that a>=b for a given source object.
     If a<b then swap a/b and increment pa by 90.
@@ -1637,7 +936,7 @@ def fix_shape(source):
     _island_fit.fix_shape(source)
 
 
-def pa_limit(pa):
+def pa_limit(pa: float) -> float:
     """
     Position angle is periodic with period 180 deg
     Constrain pa such that -90<pa<=90
@@ -1655,7 +954,7 @@ def pa_limit(pa):
     return _island_fit.pa_limit(pa)
 
 
-def theta_limit(theta):
+def theta_limit(theta: float) -> float:
     """
     Angle theta is periodic with period pi.
     Constrain theta such that -pi/2<theta<=pi/2.
@@ -1677,52 +976,7 @@ def theta_limit(theta):
     return theta
 
 
-def _plane_of_map(
-    image_header: fits.Header | None, map_header: fits.Header, cube_index: int | None
-) -> int | None:
-    """
-    Which plane of a background or noise map goes with the plane of the image
-    that is being used.
-
-    Parameters
-    ----------
-    image_header : :class:`astropy.io.fits.Header` or None
-        The header of the image, if one has been loaded.
-
-    map_header : :class:`astropy.io.fits.Header`
-        The header of the map.
-
-    cube_index : int or None
-        The plane of the image that is being used.
-
-    Returns
-    -------
-    plane : int or None
-        The first plane of a map that has only one, which is a map of the plane
-        that is being used. The plane of the image, for a map that has as many
-        planes as the image.
-
-    Raises
-    ------
-    AegeanError
-        If the map has some other number of planes, as there is then no saying
-        which of them is meant.
-    """
-    planes = math.prod(fits_tools.plane_shape(map_header))
-    if planes == 1:
-        return 0
-    wanted = 1
-    if image_header is not None:
-        wanted = math.prod(fits_tools.plane_shape(image_header))
-    if planes != wanted:
-        raise AegeanError(
-            f"A map of {planes} planes was given for an image of {wanted}. "
-            "Give a map of one plane, or of as many as the image has"
-        )
-    return cube_index
-
-
-def get_aux_files(basename):
+def get_aux_files(basename: str) -> dict[str, str | None]:
     """
     Look for and return all the aux files that are associated with
     this filename. Will look for:
@@ -1745,7 +999,7 @@ def get_aux_files(basename):
       Dict of filenames or None with keys (bkg, rms, mask, cat, psf)
     """
     base = os.path.splitext(basename)[0]
-    files = {
+    files: dict[str, str | None] = {
         "bkg": base + "_bkg.fits",
         "rms": base + "_rms.fits",
         "mask": base + ".mim",
@@ -1753,7 +1007,7 @@ def get_aux_files(basename):
         "psf": base + "_psf.fits",
     }
 
-    for k in files.keys():
-        if not os.path.exists(files[k]):
+    for k, name in files.items():
+        if name is not None and not os.path.exists(name):
             files[k] = None
     return files

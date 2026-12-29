@@ -10,6 +10,16 @@ General
   - `MarchingSquares.do_march` says that there are no pixels to march around, where its `TypeError` was about unpacking `None`
   - `SR6` and `MIMAS` return 0 at their end, where they returned `None`
 
+Aegean
+- `source_finder.py` has type hints, so every module of the package now requires them, and mypy checks all of it. Only the tests are left without
+- The image and its maps are a dataclass, `ImageData`, in the new module `AegeanTools/_image_data.py`, which `load_image_data` makes. A `SourceFinder` held them as ten attributes that were `None` until an image was loaded, so every use of one could fail. It now holds one `image`
+- The blind search and the priorized fit are functions of an `ImageData`, in the new module `AegeanTools/_finding.py`: `cut_islands`, `fit_blind` and `components_of_fit` for the first, and `prior_island`, `cut_to_fwhm`, `freeze_unseen`, `refit_island` and `fit_priorized` for the second, whose 300 lines were one method. The sources of a catalogue that are fitted together are a dataclass, `PriorIsland`. Both modules are private for now, like `_island_fit`
+- `SourceFinder` keeps its public methods and their arguments, and calls these functions. `estimate_lmfit_parinfo`, `result_to_components` and `_fit_island` are still the steps of the fit, so a subclass that overrides one of these three still changes it. Its other private methods are gone, so overriding them changes nothing: `_refit_islands`, `_make_bkg_rms`, `_load_aux_image` and `_gen_flood_wrap`, which was not used. They are `refit_islands` of `_finding`, and `make_bkg_rms` and `load_aux_image` of `_image_data`. Which plane of a background or noise map goes with the plane of the image is `plane_of_map` of `_image_data`, and was `_plane_of_map` of `source_finder`. No result changes
+- `img`, `bkgimg`, `rmsimg`, `dcurve`, `header`, `wcshelper`, `beam`, `dtype`, `region` and `cube_index` of a `SourceFinder` are now properties that read its `image`, and cannot be assigned. `tests/pinned/reference/public_api.txt` has 10 more lines for them, and none of its names has changed. `tqdm`, `maximum_filter` and `minimum_filter`, which are not names of this package, can no longer be imported from `source_finder`. The functions that can still be imported from it, such as `filter_image`, are no longer the ones that the finder calls, so replacing them there changes nothing
+- A `SourceFinder` without an image raises an `AegeanError` that says so, where it raised an `AttributeError` or a `TypeError` about `None`. This includes `estimate_lmfit_parinfo`, which gave a guess without an image when no summit needed the beam. An image whose background cannot be calculated raises an `AegeanError` too, as does `save_background_files` after an image was loaded without its curvature, which raised an `IndexError`
+- When loading an image fails, such as for a background map of another shape, the `SourceFinder` has no image and the next call loads it again. It kept the image with maps of zeros, and the next call used them
+- A branch of the priorized fit that called `WCSHelper.get_pixbeam`, which does not exist, is gone. It could not be reached
+
 ### December 24 2026
 
 BANE
