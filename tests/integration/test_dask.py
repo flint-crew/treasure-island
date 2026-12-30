@@ -9,6 +9,7 @@ and makes none, and on a cluster the executor is that of dask.
 
 from __future__ import annotations
 
+import collections
 import multiprocessing
 import os
 import sys
@@ -36,6 +37,12 @@ OPTIONS = dict(
     cores=1,
     progress=False,
 )
+# The peak of a component that shares its island can differ by this part of its
+# uncertainty, which is what a pinned catalogue allows a blend. A worker of dask
+# has one thread for linear algebra where this process has several, and the
+# matrix that weights the pixels then differs in its last digits. The fit of a
+# blend that is close to degenerate makes more of that. See tests/pinning.py
+BLENDED_TOLERANCE = 2e-2
 
 
 @pytest.fixture(scope="module")
@@ -51,23 +58,46 @@ def client():
 
 
 def find(executor=None):
-    """What identifies the sources of the test image, and their peaks"""
+    """
+    What identifies the sources of the test image, and their peaks with the
+    uncertainties that they have
+    """
     sources = sf.SourceFinder().find_sources_in_image(
         IMAGE, executor=executor, **OPTIONS
     )
     return [
-        (type(s).__name__, s.island, getattr(s, "source", None), s.flags, s.peak_flux)
+        (
+            type(s).__name__,
+            s.island,
+            getattr(s, "source", None),
+            s.flags,
+            s.peak_flux,
+            getattr(s, "err_peak_flux", None),
+        )
         for s in sources
     ]
 
 
 def check(sources, expected):
-    """The same sources, with peaks that agree to their last digits"""
+    """
+    The same sources, with peaks that agree to their last digits. A component
+    that shares its island agrees to BLENDED_TOLERANCE of its uncertainty.
+    """
     if [s[:4] for s in sources] != [s[:4] for s in expected]:
         raise AssertionError("not the sources of a fit without an executor")
-    peaks, others = ([s[4] for s in found] for found in (sources, expected))
-    if not np.allclose(peaks, others, rtol=1e-9, atol=0):
-        raise AssertionError("not the peaks of a fit without an executor")
+    components = collections.Counter(s[1] for s in expected if s[2] is not None)
+    for found, wanted in zip(sources, expected):
+        _, island, source, _, peak, error = wanted
+        blended = source is not None and components[island] > 1
+        if blended and error is not None and error > 0:
+            same = abs(found[4] - peak) < BLENDED_TOLERANCE * error
+        else:
+            same = np.isclose(found[4], peak, rtol=1e-9, atol=0)
+        if not same:
+            raise AssertionError(
+                f"island {island}, source {source}: a peak of {found[4]} and not "
+                f"{peak}, as a fit without an executor gives"
+            )
 
 
 @pytest.fixture(scope="module")

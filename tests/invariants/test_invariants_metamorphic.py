@@ -8,6 +8,7 @@ written, so they are compared to 1e-6 of it.
 
 from __future__ import annotations
 
+import collections
 import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
@@ -16,14 +17,24 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+import pinning
 import simulate
 from AegeanTools import BANE
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanError
+from AegeanTools.models import ComponentSource
 
 pytestmark = pytest.mark.invariant
 
 TOLERANCE = 1e-6
+# A component that shares its island with others gets the tolerances that a
+# pinned catalogue gives it. Another process can have another number of threads
+# for linear algebra, as the workers of dask have one, and the matrix that
+# weights the pixels then differs in its last digits. The fit of a blend that is
+# close to degenerate makes more of that: 3e-4 of the uncertainty in the test
+# image, with one build of the library. See tests/pinning.py
+BLENDED_TOLERANCE = pinning.BLENDED_VALUE_TOLERANCE
+BLENDED_RELATIVE_TOLERANCE = pinning.BLENDED_RELATIVE_TOLERANCE
 CLIPS = dict(innerclip=10, outerclip=5)
 
 
@@ -194,7 +205,8 @@ TEST_IMAGES = {
 def same_catalogue(reference, sources):
     """
     The sources are those of the reference, in the same order: a measurement to
-    TOLERANCE of its uncertainty, and what has none to TOLERANCE of its value
+    TOLERANCE of its uncertainty, and what has none to TOLERANCE of its value.
+    A component that shares its island gets the tolerances of a blend.
     """
     if len(reference) < 50:
         raise AssertionError(f"only {len(reference)} sources were found")
@@ -204,7 +216,13 @@ def same_catalogue(reference, sources):
         raise AssertionError(
             f"the sources or their flags are not the same: {len(reference)} and {len(sources)}"
         )
+    components = collections.Counter(
+        s.island for s in reference if isinstance(s, ComponentSource)
+    )
     for ref, new in zip(reference, sources):
+        blended = isinstance(ref, ComponentSource) and components[ref.island] > 1
+        tolerance = BLENDED_TOLERANCE if blended else TOLERANCE
+        relative = BLENDED_RELATIVE_TOLERANCE if blended else TOLERANCE
         for name in ref.names:
             a, b = getattr(ref, name), getattr(new, name)
             # the position as text follows ra and dec
@@ -214,9 +232,9 @@ def same_catalogue(reference, sources):
             if isinstance(a, list):
                 same = a == b
             elif err is not None and err > 0:
-                same = abs(b - a) < TOLERANCE * err
+                same = abs(b - a) < tolerance * err
             else:
-                same = np.isclose(b, a, rtol=TOLERANCE, atol=1e-9, equal_nan=True)
+                same = np.isclose(b, a, rtol=relative, atol=1e-9, equal_nan=True)
             if not same:
                 raise AssertionError(f"{name} of {ref!r}: {a} -> {b}")
 
