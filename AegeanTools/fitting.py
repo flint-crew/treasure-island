@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import lmfit
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import eigh, inv
+from scipy.linalg import cholesky, eigh, inv, lapack
 
 from AegeanTools.logging import logger
 
@@ -178,8 +178,12 @@ def Cmatrix(
 
 def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     """
-    Calculate a matrix which is effectively the square root of the
-    correlation matrix C
+    Calculate a matrix which is effectively the square root of the inverse of
+    the correlation matrix C.
+
+    The fit multiplies its residuals by B. If the noise is correlated between
+    pixels as C says, what comes out is noise that is not correlated at all,
+    which is what a least squares fit is for.
 
     Parameters
     ----------
@@ -190,6 +194,51 @@ def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     -------
     B : 2d array
         A matrix B such the B.dot(B') = inv(C)
+
+    Notes
+    -----
+    There are many such matrices, and they all give the same fit. The one that
+    is made here is from the Cholesky factor of C, which is the triangular
+    matrix L with L.dot(L') = C. Then inv(C) = inv(L)'.dot(inv(L)), so that B
+    is inv(L)'. This takes a tenth of the time of the eigenvalues of C, which
+    B was made from before.
+
+    A matrix has a Cholesky factor if none of its eigenvalues is zero or less,
+    to the precision of the numbers. The matrix that the fit of an island
+    makes, which has a floor, always has one. A correlation without a floor
+    does not for a beam of many pixels, and then B is made from the
+    eigenvalues, as it was. See `_bmatrix_eigen`
+    """
+    try:
+        L = cholesky(C, lower=True)
+    except np.linalg.LinAlgError:
+        return _bmatrix_eigen(C)
+    # the inverse of a triangular matrix, which is written over L
+    inverse, info = lapack.dtrtri(L, lower=1, overwrite_c=1)
+    if info != 0:
+        return _bmatrix_eigen(C)
+    B: NDArray[np.float64] = inverse.T
+    return B
+
+
+def _bmatrix_eigen(C: NDArray[np.float64]) -> NDArray[np.float64]:
+    """
+    Calculate a matrix which is effectively the square root of the inverse of
+    the correlation matrix C, from its eigenvalues. This works for any matrix,
+    and is what `AegeanTools.fitting.Bmatrix` does for one that has no
+    Cholesky factor.
+
+    Parameters
+    ----------
+    C : 2d array
+        A covariance matrix
+
+    Returns
+    -------
+    B : 2d array
+        A matrix B such the B.dot(B') = inv(C), if no eigenvalue of C is less
+        than 1e-9 of the largest. Those that are less are taken to be that, so
+        that the inverse exists.
     """
     # this version of finding the square root of the inverse matrix
     # suggested by Cath Trott

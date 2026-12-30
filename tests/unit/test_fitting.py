@@ -298,6 +298,71 @@ def test_covar_errors_makes_B_when_only_C_is_given(beam, size):
             raise AssertionError(f"{name}: {a} with B and {b} with C")
 
 
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_Bmatrix_is_a_root_of_the_inverse(beam, size):
+    """
+    B.dot(B') is the inverse of C, which is all that the fit needs of B. It is
+    made from the Cholesky factor of C, and is the same to the fit as the one
+    that is made from the eigenvalues, which was the only one.
+    """
+    C = with_a_floor(correlation_of_a_beam(beam, size))
+    identity = np.eye(len(C))
+    B, from_eigenvalues = fitting.Bmatrix(C), fitting._bmatrix_eigen(C)
+    for name, matrix in [("Bmatrix", B), ("_bmatrix_eigen", from_eigenvalues)]:
+        if not np.allclose(matrix @ matrix.T @ C, identity, rtol=0, atol=1e-8):
+            raise AssertionError(f"{name} is not a root of the inverse of C")
+    # this one is triangular, which the other is not: they are not the same
+    # matrix, and they weight a residual to the same chi squared
+    if not np.array_equal(B, np.triu(B)) or np.allclose(B, from_eigenvalues):
+        raise AssertionError("B is not made from a Cholesky factor")
+    residual = np.random.default_rng(2).normal(size=len(C))
+    chi2 = np.sum((residual @ B) ** 2)
+    expected = np.sum((residual @ from_eigenvalues) ** 2)
+    if not np.isclose(chi2, expected, rtol=1e-9):
+        raise AssertionError(f"chi squared is {chi2} and not {expected}")
+
+
+def test_Bmatrix_of_a_matrix_without_a_Cholesky_factor():
+    """
+    A matrix with an eigenvalue that is not above zero has no Cholesky factor.
+    B is then made from its eigenvalues, the smallest of which are given a
+    minimum, as it always was
+    """
+    # eigenvalues of 3 and -1
+    C = np.array([[1.0, 2.0], [2.0, 1.0]])
+    if not np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("B is not the one from the eigenvalues")
+    # the correlation of a beam of 12 pixels, without a floor, is singular
+    C = correlation_of_a_beam(12, 36)
+    B = fitting.Bmatrix(C)
+    if B.shape != C.shape or not np.all(np.isfinite(B)):
+        raise AssertionError("there is no B for a singular matrix")
+
+
+def test_the_fit_is_the_same_with_either_B():
+    """A fit does not depend on which root of the inverse of C it is given"""
+    size = 16
+    x, y = np.indices((size, size))
+    rng = np.random.default_rng(3)
+    data = fitting.ntwodgaussian_lmfit(source_in_a_beam(3.5, size))(x, y)
+    data += rng.normal(size=(size, size))
+    C = with_a_floor(correlation_of_a_beam(3.5, size))
+    found = []
+    for B in (fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        start = source_in_a_beam(3.5, size)
+        start["c0_amp"].value = 50
+        result, _ = fitting.do_lmfit(data, start, B=B)
+        model = fitting.covar_errors(result.params, data, errs=1.0, B=B)
+        found.append(
+            [
+                (model["c0_" + name].value, model["c0_" + name].stderr)
+                for name in ["amp", "xo", "yo", "sx", "sy", "theta"]
+            ]
+        )
+    if not np.allclose(found[0], found[1], rtol=1e-6):
+        raise AssertionError(f"{found[0]} with one B and {found[1]} with the other")
+
+
 def test_do_lmfit_gives_the_residual_of_the_model():
     """
     A fit that weights the pixels with B still gives model - data as its
