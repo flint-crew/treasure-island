@@ -1,0 +1,635 @@
+"""
+Test the initial guesses of _island_fit.py, and the choice between their fits.
+
+An island is cut out of an image that is made here, so that what is in it is
+known: where its sources are, and how many. Most of the images have no noise.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+import lmfit
+import numpy as np
+import pytest
+from scipy.ndimage import gaussian_filter
+
+from AegeanTools import _island_fit as island_fit
+from AegeanTools.wcs_helpers import Beam
+
+# the FWHM of the beam in pixels, and its sigma
+BEAM = 5.0
+SIGMA = BEAM * island_fit.FWHM2CC
+OPTIONS = island_fit.FitOptions(innerclip=5, outerclip=4)
+PEAKS = dataclasses.replace(OPTIONS, initialisers=("peaks",))
+
+
+class Helper:
+    """What a guess asks of a WCS helper: the beam in pixels"""
+
+    def __init__(self, beam=BEAM):
+        self.beam = beam
+
+    def get_psf_pix2pix(self, x, y):
+        return self.beam, self.beam, 0.0
+
+
+def gaussian(shape, row, col, peak, a, b=None, pa=0.0):
+    """A gaussian with a FWHM of a and b pixels, whose major axis is pa from the rows"""
+    b = a if b is None else b
+    x, y = np.indices(shape)
+    cos, sin = np.cos(np.radians(pa)), np.sin(np.radians(pa))
+    major = (x - row) * cos + (y - col) * sin
+    minor = (x - row) * sin - (y - col) * cos
+    return peak * np.exp(-4 * np.log(2) * ((major / a) ** 2 + (minor / b) ** 2))
+
+
+def noise(shape, seed):
+    """Noise with an rms of 1, which is correlated between pixels as the fit takes it to be"""
+    image = np.random.default_rng(seed).normal(size=shape)
+    image = gaussian_filter(image, SIGMA / 2, mode="wrap")
+    return image / image.std()
+
+
+def island_at(image, row, col, beam=BEAM):
+    """The island of an image, with a noise of 1, that has the pixel at (row, col)"""
+    rms = np.ones(image.shape)
+    for data, xmin, xmax, ymin, ymax in island_fit.flood(image, rms, 5, 4):
+        inside = xmin <= row < xmax and ymin <= col < ymax
+        if inside and np.isfinite(data[int(row) - xmin, int(col) - ymin]):
+            return island_fit.Island(
+                number=1,
+                data=data,
+                rms=rms[xmin:xmax, ymin:ymax],
+                bkg=np.zeros(data.shape),
+                curvature=island_fit.curvature(image, xmin, xmax, ymin, ymax),
+                xmin=xmin,
+                xmax=xmax,
+                ymin=ymin,
+                ymax=ymax,
+                pixbeam=Beam(beam, beam, 0.0),
+            )
+    raise AssertionError(f"no island at ({row}, {col})")
+
+
+def sources_of(*sources, shape=(81, 81), seed=None, beam=BEAM):
+    """
+    The island of some sources, each (row, column, peak, FWHM in beams) with the
+    row and the column from the middle of the image, and where they are in it
+    """
+    image = np.zeros(shape) if seed is None else noise(shape, seed)
+    middle = np.array(shape) // 2
+    places = []
+    for row, col, peak, width in sources:
+        place = middle + (row, col)
+        image += gaussian(shape, *place, peak, width * beam)
+        places.append(place)
+    island = island_at(image, *places[0], beam=beam)
+    return island, np.array(places) - (island.xmin, island.ymin)
+
+
+def components(params):
+    """(amp, xo, yo, sx, sy, theta) of each component of a model"""
+    return np.array(
+        [
+            [
+                params[f"c{i}_{name}"].value
+                for name in ("amp", "xo", "yo", "sx", "sy", "theta")
+            ]
+            for i in range(int(params["components"].value))
+        ]
+    )
+
+
+def fitted(island, options=OPTIONS, **kwargs):
+    """The model that fit_island ends with, and its flags"""
+    kept = {}
+
+    def convert(island, result, model, is_flag, options, wcshelper):
+        kept.update(model=model, flags=is_flag)
+        return [model]
+
+    helper = Helper(island.pixbeam.a)
+    island_fit.fit_island(island, options, helper, convert=convert, **kwargs)
+    return kept["model"], kept["flags"]
+
+
+def near(found, places, within):
+    """Each place has a component of its own within that many beams"""
+    if len(found) != len(places):
+        return False
+    apart = np.hypot(*(found[:, None, 1:3] - places[None, :, :]).transpose(2, 0, 1))
+    return bool(
+        len(set(apart.argmin(axis=0))) == len(places)
+        and np.all(apart.min(axis=0) <= within * BEAM)
+    )
+
+
+##
+# The limits of a component
+##
+def test_pixel_loss():
+    """The peak of a source at the corner of a pixel, over the value of that pixel"""
+    for beam, loss in ((3.5, 1.120), (5.0, 1.057), (10.0, 1.014)):
+        found = island_fit.pixel_loss(Beam(2 * beam, beam, 30.0))
+        if abs(found - loss) > 1e-3:
+            raise AssertionError(f"{found} for a minor axis of {beam} pixels")
+        corner = gaussian((5, 5), 2.5, 2.5, 1.0, beam)[2, 2]
+        if abs(found * corner - 1) > 1e-6:
+            raise AssertionError("not what a source at a corner loses")
+
+
+@pytest.mark.parametrize("beam", [3.5, 5.0])
+def test_a_bright_source_between_pixels_is_within_its_limits(beam):
+    """
+    The amplitude of a source may be as far above its brightest pixel as the
+    peak of a source at the corner of a pixel is. With 5% above the pixel, a
+    source of 1000 sigma in a beam of 3.5 pixels could not reach its peak
+    """
+    shape = (61, 61)
+    image = gaussian(shape, 30.5, 30.5, 1000.0, beam)
+    island = island_at(image, 30, 30, beam=beam)
+    (params,) = island_fit.guess_peaks(island, OPTIONS, Helper(beam))
+    if not params["c0_amp"].max > 1000:
+        raise AssertionError(f"the amplitude can only reach {params['c0_amp'].max}")
+    for options in (PEAKS, OPTIONS, dataclasses.replace(OPTIONS, docov=False)):
+        model, _ = fitted(island, options)
+        if model["components"].value != 1 or abs(model["c0_amp"].value - 1000) > 1:
+            raise AssertionError(f"an amplitude of {model['c0_amp'].value}")
+
+
+def test_add_component_brings_a_start_within_the_limits():
+    params = lmfit.Parameters()
+    limits = dict(
+        peak=20.0,
+        xo=4.2,
+        yo=6.9,
+        rms=1.0,
+        pixbeam=Beam(BEAM, BEAM, 0.0),
+        shape=(11, 15),
+        innerclip=5,
+        outerclip=4,
+        flag=0,
+        fitted=True,
+    )
+    island_fit.add_component(params, 0, **limits)
+    island_fit.add_component(params, 1, start=(1e3, 1e-3, 1e3, 40.0), **limits)
+    island_fit.add_component(params, 2, start=(-5.0, 3.0, 2.5, -70.0), **limits)
+    for name in ("amp", "sx", "sy"):
+        beam, high, low = (params[f"c{i}_{name}"] for i in range(3))
+        if (high.min, high.max, low.min, low.max) != (beam.min, beam.max) * 2:
+            raise AssertionError(f"the limits of {name} depend on where it starts")
+        for start in (high, low):
+            if not start.min < start.value < start.max:
+                raise AssertionError(f"{name} starts at {start.value}, at a limit")
+    # the position is where it was given, and the major axis is the longer one
+    if (params["c1_xo"].value, params["c1_yo"].value) != (4.2, 6.9):
+        raise AssertionError("a component does not start where it was put")
+    if params["c1_xo"].max - 4.2 != pytest.approx(0.5 * np.hypot(BEAM, BEAM)):
+        raise AssertionError(
+            "a component can not move by half the diagonal of the beam"
+        )
+    for i in (1, 2):
+        if not params[f"c{i}_sx"].value >= 1.01 * params[f"c{i}_sy"].value:
+            raise AssertionError("the major axis does not start as the longer one")
+    if (params["c1_theta"].value, params["c2_theta"].value) != (40.0, -70.0):
+        raise AssertionError("the angle is not the one that was given")
+
+
+##
+# The prominent peaks
+##
+def test_prominences():
+    """Each maximum, by how far it is above the saddle to a higher one"""
+    nan = np.nan
+    values = np.array(
+        [
+            [nan, 1.0, 2.0, 1.0, nan, nan, nan],
+            [1.0, 5.0, 3.0, 4.0, 1.5, 2.5, nan],
+            [nan, 1.0, 2.0, 1.0, nan, nan, 9.0],
+        ]
+    )
+    found = island_fit.prominences(values)
+    expected = np.full(values.shape, nan)
+    # 9 is the highest. 5 is joined to it through the 1.5, and 4 to 5 through
+    # the 3 between them. 2.5 is next to the 9, so it is no maximum
+    expected[2, 6], expected[1, 1], expected[1, 3] = np.inf, 5.0 - 1.5, 4.0 - 3.0
+    if not np.array_equal(found, expected, equal_nan=True):
+        raise AssertionError(f"prominences of {found}")
+
+    # of two equal maxima the first in the image is the higher one
+    twins = island_fit.prominences(np.array([[3.0, 1.0, 3.0]]))
+    if not np.array_equal(twins, [[np.inf, nan, 2.0]], equal_nan=True):
+        raise AssertionError(f"prominences of {twins} for two equal maxima")
+
+
+def dome(*bumps, sign=1):
+    """
+    A source of six beams and 20 sigma, with bumps of (row, column, height) on
+    it that are narrower than the beam, as the noise makes them
+    """
+    shape = (61, 61)
+    image = gaussian(shape, 30, 30, 20.0, 6 * BEAM)
+    for row, col, height in bumps:
+        image += gaussian(shape, row, col, height, 3.0)
+    return island_at(sign * image, 30, 30)
+
+
+def test_guess_prominent():
+    """
+    Only the maxima that stand 3 sigma above their saddle get a component, and
+    the highest. The peaks give one to every maximum
+    """
+    island = dome((24, 30, 2.0), (30, 24, 2.0), (36, 30, 6.0), (30, 30, 5.0))
+    (peaks,) = island_fit.guess_peaks(island, OPTIONS, Helper())
+    (prominent,) = island_fit.guess_prominent(island, OPTIONS, Helper())
+    if peaks["components"].value != 4:
+        raise AssertionError(f"{peaks['components'].value} components at the peaks")
+    found = components(prominent)
+    # the highest first
+    kept = [(30 - island.xmin, 30 - island.ymin), (36 - island.xmin, 30 - island.ymin)]
+    if [tuple(c[1:3]) for c in found] != kept:
+        raise AssertionError(f"prominent maxima at {found[:, 1:3]}")
+    # they have the limits that the peaks give them
+    for name in ("amp", "sx", "xo"):
+        for i in range(2):
+            mine, other = prominent[f"c{i}_{name}"], peaks[f"c{i}_{name}"]
+            if (mine.value, mine.min, mine.max) != (other.value, other.min, other.max):
+                raise AssertionError(f"{name} is not as the peaks give it")
+
+    # it is no other guess than that of the peaks if every maximum is prominent
+    island = dome((36, 30, 6.0), (30, 30, 5.0))
+    if island_fit.guess_peaks(island, OPTIONS, Helper())[0]["components"].value != 2:
+        raise AssertionError("not two maxima")
+    if island_fit.guess_prominent(island, OPTIONS, Helper()) != []:
+        raise AssertionError("a guess that is the one of the peaks")
+    # or if there is one maximum
+    island, _ = sources_of((0, 0, 30.0, 1))
+    if island_fit.guess_prominent(island, OPTIONS, Helper()) != []:
+        raise AssertionError("a guess for an island of one maximum")
+
+
+def test_guess_prominent_of_a_negative_island():
+    """Its summits are minima, and the deepest of them is kept"""
+    island = dome((24, 30, 2.0), (30, 30, 5.0), sign=-1)
+    (peaks,) = island_fit.guess_peaks(island, OPTIONS, Helper())
+    (prominent,) = island_fit.guess_prominent(island, OPTIONS, Helper())
+    found = components(prominent)
+    deepest = (30 - island.xmin, 30 - island.ymin)
+    if peaks["components"].value != 2 or len(found) != 1:
+        raise AssertionError(f"{len(found)} components for a negative island")
+    if tuple(found[0, 1:3]) != deepest or found[0, 0] != island.data[deepest]:
+        raise AssertionError(f"a component of {found[0]}")
+
+
+##
+# The mixture of gaussians
+##
+def test_mixture_of_one_is_the_moments():
+    shape = (81, 81)
+    weights = gaussian(shape, 40.3, 37.6, 100.0, 12.0, 6.0, pa=30.0)
+    weights[weights < 4] = 0
+    ((amp, xo, yo, sx, sy, theta),) = island_fit.mixture(weights, 1, SIGMA)
+    if np.hypot(xo - 40.3, yo - 37.6) > 0.05:
+        raise AssertionError(f"a centroid of ({xo}, {yo})")
+    if abs((theta - 30 + 90) % 180 - 90) > 1:
+        raise AssertionError(f"an angle of {theta}")
+    # smaller than the source, as its wings are below the clip
+    truth = np.array([12.0, 6.0]) * island_fit.FWHM2CC
+    if not np.all((0.8 * truth < (sx, sy)) & ((sx, sy) < truth)):
+        raise AssertionError(f"sigmas of {sx} and {sy}, for {truth}")
+    if not 0.9 * 100 < amp < 1.3 * 100:
+        raise AssertionError(f"an amplitude of {amp}")
+
+
+@pytest.mark.parametrize(
+    "apart, ratio, within",
+    [
+        # two equal sources that have one maximum between them
+        (0.8, 1, 0.1),
+        # a faint source that is a shoulder of a bright one
+        (1.2, 10, 0.3),
+        (1.0, 3, 0.2),
+    ],
+)
+def test_mixture_of_two_finds_a_blend(apart, ratio, within):
+    half = 0.5 * apart * BEAM
+    island, places = sources_of((0, -half, 100.0, 1), (0, half, 100.0 / ratio, 1))
+    if np.count_nonzero(island.curvature == -1) != 1:
+        raise AssertionError("the blend has more than one maximum")
+    found = island_fit.mixture(np.nan_to_num(island.data), 2, SIGMA)
+    if not near(np.array(found), places, within):
+        raise AssertionError(f"components at {[c[1:3] for c in found]}: {places}")
+    if not found[0][0] > found[1][0]:
+        raise AssertionError("the brightest component is not the first")
+
+
+def test_mixture_without_flux():
+    if island_fit.mixture(np.zeros((5, 5)), 2, SIGMA) is not None:
+        raise AssertionError("gaussians of an island without flux")
+
+
+def test_guess_mixture():
+    # one guess for a source with the shape of the beam, at its centroid
+    island, places = sources_of((0.3, -0.2, 50.0, 1))
+    (params,) = island_fit.guess_mixture(island, OPTIONS, Helper())
+    if not near(components(params), places, 0.02):
+        raise AssertionError(f"a component at {components(params)[:, 1:3]}: {places}")
+
+    # and one of each number of components for a blend
+    half = 0.5 * BEAM
+    island, places = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    guesses = island_fit.guess_mixture(island, OPTIONS, Helper())
+    if [g["components"].value for g in guesses][:2] != [1, 2]:
+        raise AssertionError(f"guesses of {[g['components'].value for g in guesses]}")
+    if not near(components(guesses[1]), places, 0.2):
+        raise AssertionError("the guess of two components is not at the sources")
+    for guess in guesses:
+        for name, parameter in guess.items():
+            if parameter.vary and not parameter.min < parameter.value < parameter.max:
+                raise AssertionError(f"{name} starts at a limit")
+
+    # no more components than max_summits
+    limited = dataclasses.replace(OPTIONS, max_summits=1)
+    if len(island_fit.guess_mixture(island, limited, Helper())) != 1:
+        raise AssertionError("more components than max_summits")
+    # none for an island that does not reach the seed clip
+    seedless = dataclasses.replace(OPTIONS, innerclip=100)
+    if island_fit.guess_mixture(island, seedless, Helper()) != []:
+        raise AssertionError("a guess for an island below the seed clip")
+    # or that has no summit
+    flat = dataclasses.replace(island, curvature=np.zeros_like(island.curvature))
+    if island_fit.guess_mixture(flat, OPTIONS, Helper()) != []:
+        raise AssertionError("a guess for an island without a summit")
+    # or of a few pixels, which has one component with the shape of the beam
+    small, _ = sources_of((0, 0, 8.0, 1), beam=2.5)
+    if np.count_nonzero(np.isfinite(small.data)) > 6 or min(small.data.shape) < 3:
+        raise AssertionError("the island is not a small one of three rows")
+    if island_fit.guess_mixture(small, OPTIONS, Helper(2.5)) != []:
+        raise AssertionError("a guess for an island of a few pixels")
+
+
+def test_guess_mixture_of_a_negative_island():
+    half = 0.5 * BEAM
+    island, places = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    negative = dataclasses.replace(
+        island, data=-island.data, curvature=-island.curvature
+    )
+    positive = island_fit.guess_mixture(island, OPTIONS, Helper())
+    for guess, other in zip(
+        island_fit.guess_mixture(negative, OPTIONS, Helper()), positive
+    ):
+        found, expected = components(guess), components(other)
+        if not np.allclose(found[:, 0], -expected[:, 0]):
+            raise AssertionError("the amplitudes are not negative")
+        if not np.allclose(found[:, 1:], expected[:, 1:]):
+            raise AssertionError("not the components of the positive island")
+        amp = guess["c0_amp"]
+        if not amp.min < amp.value < amp.max < 0:
+            raise AssertionError("the limits of the amplitude are not negative")
+
+
+##
+# All the guesses of an island
+##
+def test_same_start():
+    def model(*places):
+        params = lmfit.Parameters()
+        for i, (xo, yo) in enumerate(places):
+            params.add(f"c{i}_xo", value=xo)
+            params.add(f"c{i}_yo", value=yo)
+        params.add("components", value=len(places))
+        return params
+
+    one = model((3, 4), (10, 12))
+    if not island_fit.same_start(one, model((10.6, 12.6), (2.5, 4.5))):
+        raise AssertionError("components within a pixel are not the same start")
+    if island_fit.same_start(one, model((3, 4), (10, 13.5))):
+        raise AssertionError("a component that is further is the same start")
+    if island_fit.same_start(one, model((3, 4))):
+        raise AssertionError("fewer components are the same start")
+    if island_fit.same_start(one, model((3, 4), (3.2, 4.2))):
+        raise AssertionError("two components at one of the other are the same start")
+
+
+def test_island_guesses():
+    """One guess for a point source, as they all start in the same place"""
+    island, _ = sources_of((0.3, -0.2, 50.0, 1))
+    (guess,) = island_fit.island_guesses(island, OPTIONS, Helper())
+    (peaks,) = island_fit.guess_peaks(island, OPTIONS, Helper())
+    if not np.array_equal(components(guess), components(peaks)):
+        raise AssertionError("the guess of a point source is not that of the peaks")
+
+    # in the order of the initialisers
+    half = 0.5 * BEAM
+    island, _ = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    numbers = [
+        g["components"].value
+        for g in island_fit.island_guesses(island, OPTIONS, Helper())
+    ]
+    if numbers[:2] != [1, 2]:
+        raise AssertionError(f"guesses of {numbers} components")
+    mixture = dataclasses.replace(OPTIONS, initialisers=("mixture", "peaks"))
+    first = island_fit.island_guesses(island, mixture, Helper())[0]
+    if first["c0_xo"].value == int(first["c0_xo"].value):
+        raise AssertionError("the first guess is not that of the mixture")
+
+
+def test_initialiser_names():
+    if island_fit.initialiser_names(None) != island_fit.DEFAULT_INITIALISERS:
+        raise AssertionError("not the default initialisers")
+    if island_fit.initialiser_names(["mixture", "peaks"]) != ("mixture", "peaks"):
+        raise AssertionError("not the initialisers that were given")
+    if island_fit.initialiser_names("peaks") != ("peaks",):
+        raise AssertionError("a name is not one initialiser")
+    for names in ([], ["peaks", "summits"], "summits"):
+        with pytest.raises(ValueError, match="mixture"):
+            island_fit.initialiser_names(names)
+        with pytest.raises(ValueError):
+            island_fit.FitOptions(innerclip=5, outerclip=4, initialisers=tuple(names))
+    if set(island_fit.DEFAULT_INITIALISERS) != set(island_fit.INITIALISERS):
+        raise AssertionError("an initialiser that is not used unless it is asked for")
+
+
+##
+# The score of a fit
+##
+def test_pixels_per_element():
+    """The sum of the square of the correlation of a pixel with every pixel"""
+    for a, b in ((5.0, 5.0), (8.0, 4.0), (3.5, 3.5)):
+        beam = Beam(a, b, 25.0)
+        size = 61
+        x, y = map(np.ravel, np.indices((size, size)))
+        C = island_fit.Cmatrix(
+            x,
+            y,
+            a * island_fit.FWHM2CC * island_fit.NOISE_CORRELATION,
+            b * island_fit.FWHM2CC * island_fit.NOISE_CORRELATION,
+            25.0,
+        )
+        middle = (size // 2) * size + size // 2
+        if abs(island_fit.pixels_per_element(beam) - np.sum(C[middle] ** 2)) > 0.01:
+            raise AssertionError(f"not the pixels of a beam of {a} by {b}")
+    if island_fit.pixels_per_element(Beam(1.0, 1.0, 0.0)) != 1:
+        raise AssertionError("less than a pixel to a measurement")
+
+
+def test_model_score():
+    beam = Beam(BEAM, BEAM, 0.0)
+    per = island_fit.pixels_per_element(beam)
+    residual = np.full(400, 2.0)
+    # chi squared of 400 with a noise of 2, and 6 parameters
+    cost = np.log(400 / per)
+    found = island_fit.model_score(residual, 2.0, 6, beam)
+    if found != pytest.approx(400 / per + 6 * cost):
+        raise AssertionError(f"a score of {found}")
+    if island_fit.parameter_cost(400, beam) != pytest.approx(cost):
+        raise AssertionError("not the cost of a parameter")
+    # a parameter costs 2 at least, however few the pixels are
+    if island_fit.parameter_cost(10, beam) != 2:
+        raise AssertionError("a parameter costs less than 2")
+
+    # a residual counts for less where the source is bright
+    flux = np.full(400, 2.0 / island_fit.MODEL_ERROR)
+    found = island_fit.model_score(residual, 2.0, 0, beam, flux=flux)
+    if found != pytest.approx(200 / per):
+        raise AssertionError("the error of the model is not added to the noise")
+
+
+##
+# The choice between the fits
+##
+def test_fit_island_finds_a_blend_without_a_second_maximum():
+    """A source of a third of the flux, one beam from another"""
+    half = 0.5 * BEAM
+    island, places = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1), seed=3)
+    old, _ = fitted(island, PEAKS)
+    if old["components"].value != 1:
+        raise AssertionError("the peaks find the blend by themselves")
+    new, is_flag = fitted(island)
+    found = components(new)
+    if not near(found, places, 0.2) or is_flag != 0:
+        raise AssertionError(f"components at {found[:, 1:3]}: {places}")
+    if not (abs(found[0, 0] - 60) < 6 and abs(found[1, 0] - 20) < 6):
+        raise AssertionError(f"amplitudes of {found[:, 0]}")
+
+
+def test_fit_island_does_not_split_a_wide_source():
+    """One source of three beams, which the noise gives several maxima"""
+    island, places = sources_of((0, 0, 15.0, 3), seed=14)
+    old, _ = fitted(island, PEAKS)
+    if old["components"].value < 2:
+        raise AssertionError("the peaks do not split the source")
+    new, is_flag = fitted(island)
+    found = components(new)
+    if not near(found, places, 0.5) or is_flag != 0:
+        raise AssertionError(f"components at {found[:, 1:3]}: {places}")
+    width = found[0, 3] * island_fit.CC2FHWM / BEAM
+    if not 2.4 < width < 3.6:
+        raise AssertionError(f"a source of {width} beams")
+
+
+def test_fit_island_fits_a_point_source_once(monkeypatch):
+    """Its guesses are one guess, so its fit is that of the peaks"""
+    fits = []
+    fit_pixels = island_fit.fit_pixels
+
+    def counting(*args, **kwargs):
+        fits.append(args[1]["components"].value)
+        return fit_pixels(*args, **kwargs)
+
+    monkeypatch.setattr(island_fit, "fit_pixels", counting)
+    island, _ = sources_of((0.3, -0.2, 30.0, 1), seed=5)
+    new, _ = fitted(island)
+    if fits != [1]:
+        raise AssertionError(f"fits of {fits} components")
+    old, _ = fitted(island, PEAKS)
+    if not np.array_equal(components(new), components(old)):
+        raise AssertionError("not the fit of the peaks")
+
+
+def test_fit_island_does_not_fit_a_guess_that_can_not_be_better(monkeypatch):
+    """
+    Two sources that the peaks find. A third component would cost more than the
+    whole score of the fit of two, so the guess of three is not fitted
+    """
+    fits = []
+    fit_pixels = island_fit.fit_pixels
+
+    def counting(*args, **kwargs):
+        fits.append(int(args[1]["components"].value))
+        return fit_pixels(*args, **kwargs)
+
+    monkeypatch.setattr(island_fit, "fit_pixels", counting)
+    island, places = sources_of((0, -4, 30.0, 1), (0, 4, 30.0, 1), seed=9)
+    guesses = island_fit.island_guesses(island, OPTIONS, Helper())
+    if sorted(g["components"].value for g in guesses) != [1, 2, 3]:
+        raise AssertionError("not a guess of one, two and three components")
+    new, _ = fitted(island)
+    if fits != [1, 2] or not near(components(new), places, 0.2):
+        raise AssertionError(f"fits of {fits} components")
+
+
+def test_fit_island_with_a_guess_fits_only_that_one(monkeypatch):
+    half = 0.5 * BEAM
+    island, _ = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1), seed=3)
+    fits = []
+    fit_pixels = island_fit.fit_pixels
+
+    def counting(*args, **kwargs):
+        fits.append(int(args[1]["components"].value))
+        return fit_pixels(*args, **kwargs)
+
+    monkeypatch.setattr(island_fit, "fit_pixels", counting)
+    model, _ = fitted(island, guess=island_fit.guess_island)
+    if fits != [1] or model["components"].value != 1:
+        raise AssertionError(f"fits of {fits} components for one guess")
+
+
+def test_fit_island_with_guesses_that_can_not_be_fitted():
+    """Each has more parameters than the island has pixels: the first is kept"""
+    island, _ = sources_of((0, 0, 5.5, 1))
+    pixels = np.count_nonzero(np.isfinite(island.data))
+    params = lmfit.Parameters()
+    for i in range(pixels + 1):
+        params.add(f"c{i}_amp", value=1.0)
+    params.add("components", value=1, vary=False)
+    kept = {}
+
+    def convert(island, result, model, is_flag, options, wcshelper):
+        kept.update(model=model, flags=is_flag, result=result)
+        return []
+
+    island_fit.fit_island(
+        island, OPTIONS, Helper(), guess=lambda *args: params, convert=convert
+    )
+    if kept["model"] is not params or not kept["flags"] & island_fit.flags.NOTFIT:
+        raise AssertionError("not the guess, flagged as not fitted")
+
+
+def test_fit_island_makes_the_weights_of_the_pixels_once(monkeypatch):
+    """They are the same for every guess of an island, and take as long as a fit"""
+    made = []
+    pixel_weights = island_fit.pixel_weights
+
+    def counting(*args):
+        made.append(args)
+        return pixel_weights(*args)
+
+    monkeypatch.setattr(island_fit, "pixel_weights", counting)
+    half = 0.5 * BEAM
+    island, places = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1), seed=3)
+    model, _ = fitted(island)
+    if len(made) != 1 or not near(components(model), places, 0.2):
+        raise AssertionError(f"the weights were made {len(made)} times")
+    # and not at all for a fit without the covariance
+    fitted(island, dataclasses.replace(OPTIONS, docov=False))
+    if len(made) != 1:
+        raise AssertionError("weights for a fit without the covariance")
+    # a fit of the pixels makes its own if it is given none
+    params = island_fit.guess_island(island, OPTIONS, Helper())
+    island_fit.fit_pixels(
+        island.data, params, pixbeam=island.pixbeam, noise=1.0, docov=True
+    )
+    if len(made) != 2:
+        raise AssertionError("a fit of the pixels without weights")

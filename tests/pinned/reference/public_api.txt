@@ -255,7 +255,7 @@ AegeanTools.source_finder.SourceFinder.cube_index [property]
 AegeanTools.source_finder.SourceFinder.dcurve [property]
 AegeanTools.source_finder.SourceFinder.dtype [property]
 AegeanTools.source_finder.SourceFinder.estimate_lmfit_parinfo (data, rmsimg, curve, innerclip, outerclip=, offsets=, max_summits=)
-AegeanTools.source_finder.SourceFinder.find_sources_in_image (filename, hdu_index=, outfile=, rms=, bkg=, max_summits=, innerclip=, outerclip=, cores=, rmsin=, bkgin=, beam=, doislandflux=, nopositive=, nonegative=, mask=, imgpsf=, blank=, docov=, cube_index=, progress=, executor=)
+AegeanTools.source_finder.SourceFinder.find_sources_in_image (filename, hdu_index=, outfile=, rms=, bkg=, max_summits=, innerclip=, outerclip=, cores=, rmsin=, bkgin=, beam=, doislandflux=, nopositive=, nonegative=, mask=, imgpsf=, blank=, docov=, cube_index=, progress=, executor=, initialisers=)
 AegeanTools.source_finder.SourceFinder.header [property]
 AegeanTools.source_finder.SourceFinder.img [property]
 AegeanTools.source_finder.SourceFinder.load_globals (filename, hdu_index=, bkgin=, rmsin=, beam=, verb=, rms=, bkg=, cores=, do_curve=, mask=, psf=, blank=, docov=, cube_index=)

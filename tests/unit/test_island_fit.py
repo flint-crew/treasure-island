@@ -376,10 +376,19 @@ def test_initial_parameters(field, monkeypatch):
             limits = (position.value - position.min, position.max - position.value)
             if not np.allclose(limits, reach, atol=size):
                 raise AssertionError(f"the position may move by {limits}: {reach}")
-        # the peak may be 5% and the seed clip times the noise higher
+        # the peak may be higher by what a source loses at the corner of a
+        # pixel, which is more than 5% for this beam, and by the seed clip
+        # times the noise
         noise = island.rms[peak]
-        if not np.isclose(params["c0_amp"].max, 1.05 * amp + INNERCLIP * noise):
+        above = island_fit.pixel_loss(Beam(a, b, pa))
+        if not 1.05 < above < 1.07:
+            raise AssertionError(f"a source at the corner of a pixel loses {above}")
+        limit = above * amp + INNERCLIP * noise
+        # to a part in a thousand, as the beam is not quite the one of this pixel
+        if not np.isclose(params["c0_amp"].max, limit, rtol=1e-3):
             raise AssertionError("the limit of the peak is not from the noise there")
+        if np.isclose(params["c0_amp"].max, limit - noise, rtol=1e-3):
+            raise AssertionError("the noise of another pixel would do as well")
         if not all(params[f"c0_{name}"].vary for name in ("amp", "xo", "sx", "theta")):
             raise AssertionError("a parameter of the component is not fitted")
 
@@ -1106,6 +1115,10 @@ def check_same(sources, expected, exactly):
                 continue
             if exactly or name in IDENTITY:
                 same = a == b
+            elif name == "psf_pa":
+                # the angle of a beam that is nearly round, in degrees: it is
+                # near zero, where its last digits are a large part of it
+                same = np.allclose(a, b, rtol=1e-6, atol=1e-8)
             else:
                 same = np.allclose(a, b, rtol=1e-6, atol=0)
             if not same:

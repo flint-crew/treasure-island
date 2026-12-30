@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+import simulate
 from AegeanTools import _image_data, fitting, flags, models
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanError
@@ -636,3 +637,44 @@ if __name__ == "__main__":
             print(f)
             globals()[f]()
             print("... PASS")
+
+
+def test_find_sources_with_initialisers(tmp_path):
+    """
+    The initialisers that are asked for are the ones that guess the components
+    of an island. A source of a third of the flux of another, one beam from it,
+    has no maximum of its own: the peaks find one source, and the mixture two
+    """
+    half = simulate.BEAM / 2
+    bright = (60.0, simulate.BEAM, simulate.BEAM, 0.0)
+    faint = (20.0, simulate.BEAM, simulate.BEAM, 0.0)
+    sim = simulate.simulate(
+        ((0.0, -half, *bright), (0.0, half, *faint)),
+        noise="model",
+        n=3,
+        seed=5,
+        filename=str(tmp_path / "blends.fits"),
+    )
+
+    def blends(**kwargs):
+        sfinder = sf.SourceFinder()
+        found = sfinder.find_sources_in_image(
+            sim.filename, cores=1, rms=1.0, bkg=0.0, progress=False, **kwargs
+        )
+        return sfinder, [s for s in found if s.peak_flux > 10]
+
+    sfinder, sources = blends(initialisers=["peaks"])
+    if sfinder.initialisers != ("peaks",) or len(sources) != 9:
+        raise AssertionError(f"{len(sources)} sources at the peaks of 9 blends")
+    sfinder, sources = blends()
+    if len(sources) != 18:
+        raise AssertionError(f"{len(sources)} sources in 9 blends of two")
+    if sfinder.initialisers != ("peaks", "prominent", "mixture"):
+        raise AssertionError("not every initialiser, when none is asked for")
+
+    # a name that is not known is refused before the image is loaded
+    sfinder = sf.SourceFinder()
+    with pytest.raises(ValueError, match="summits"):
+        sfinder.find_sources_in_image(sim.filename, initialisers=["summits"])
+    if sfinder.image is not None:
+        raise AssertionError("the image was loaded")

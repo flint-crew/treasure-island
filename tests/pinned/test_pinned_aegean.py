@@ -35,6 +35,9 @@ CASES = {
     "blind_real": [REAL, *MAPS, "--island", "--negative"],
     # without the covariance of the pixels in the fit
     "blind_real_nocov": [REAL, *MAPS, "--island", "--negative", "--nocov"],
+    # with the peaks as the only guess of an island, as it was before there
+    # were other guesses
+    "blind_real_peaks": [REAL, *MAPS, "--negative", "--initialisers", "peaks"],
     # only the sources that are in a region
     "blind_region": [REAL, "--autoload"],
     # a constant background and noise

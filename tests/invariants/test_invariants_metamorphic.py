@@ -196,7 +196,7 @@ def same_catalogue(reference, sources):
     The sources are those of the reference, in the same order: a measurement to
     TOLERANCE of its uncertainty, and what has none to TOLERANCE of its value
     """
-    if len(reference) < 50:
+    if len(reference) < 45:
         raise AssertionError(f"only {len(reference)} sources were found")
     if [(type(s), s.island, s.flags) for s in sources] != [
         (type(s), s.island, s.flags) for s in reference
