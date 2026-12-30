@@ -1420,40 +1420,41 @@ def covar_errors(
         Image noise.
 
     B : 2d-array
-        B matrix.
+        B matrix, which the fit was made with. See `AegeanTools.fitting.Bmatrix`
 
     C : 2d-array
-        C matrix. Optional. If supplied then Bmatrix will not be used.
+        C matrix. Optional, and only used when B is not given: B is then made
+        from it.
 
     Returns
     -------
     params : lmfit.Parameters
         Modified model.
+
+    Notes
+    -----
+    The uncertainties are those of the fit that B was used for, so they are
+    calculated with B as well. They used to be calculated with the inverse of
+    C, and C can not be inverted for an image with many pixels across its beam:
+    the uncertainties were then wrong, or not numbers at all.
     """
 
     mask = np.where(np.isfinite(data))
     onesigma: NDArray[Any] | list[float]
 
-    # calculate the proper parameter errors and copy them across.
-    if C is not None:
-        try:
-            J = lmfit_jacobian(params, mask[0], mask[1], errs=errs)
-            covar = np.transpose(J).dot(inv(C)).dot(J)
-            covar = inv(covar)
-            onesigma = np.sqrt(np.diag(covar))
-        except (np.linalg.LinAlgError, ValueError):
-            C = None
+    if B is None and C is not None:
+        B = Bmatrix(C)
 
-    if C is None:
-        try:
-            J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
-            covar = np.transpose(J).dot(J)
-            covar = inv(covar)
-            onesigma = np.sqrt(np.diag(covar))
-        except (np.linalg.LinAlgError, ValueError):
-            # the errors are unknown, which becomes an error of -1 later on
-            onesigma = [np.nan] * len(params)
-            covar = None
+    # calculate the proper parameter errors and copy them across.
+    try:
+        J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
+        covar = np.transpose(J).dot(J)
+        covar = inv(covar)
+        onesigma = np.sqrt(np.diag(covar))
+    except (np.linalg.LinAlgError, ValueError):
+        # the errors are unknown, which becomes an error of -1 later on
+        onesigma = [np.nan] * len(params)
+        covar = None
 
     # onesigma has the errors of all the components, one after the other
     fitted = [

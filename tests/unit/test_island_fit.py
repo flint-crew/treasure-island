@@ -15,16 +15,20 @@ import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from typing import NamedTuple
 
+import lmfit
 import numpy as np
 import pytest
 from astropy.io import fits
+from scipy.ndimage import gaussian_filter
 
 import simulate
 from AegeanTools import _island_fit as island_fit
 from AegeanTools import flags
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanNaNModelError
+from AegeanTools.fitting import elliptical_gaussian
 from AegeanTools.models import ComponentSource, IslandSource
+from AegeanTools.wcs_helpers import Beam
 
 # the clips of the source finder, if none are given
 INNERCLIP, OUTERCLIP = 5, 4
@@ -510,6 +514,75 @@ def test_fit_pixels_scales_the_uncertainties_with_the_noise(field):
             raise AssertionError(f"{name} depends on the noise that is given")
         if not np.isclose(thrice[name].stderr, 3 * once[name].stderr):
             raise AssertionError(f"the uncertainty of {name} is not 3 times larger")
+
+
+def island_in_correlated_noise(beam, seed, white=0.0):
+    """
+    The pixels of an extended source that are above 5 sigma, in noise of rms 1
+    that is correlated as the fit takes it to be for a beam of this many pixels,
+    and the parameters to start its fit from. A part of the variance of the
+    noise can be white instead, which is not correlated at all.
+    """
+    size = int(8 * beam)
+    rng = np.random.default_rng(seed)
+    # white noise that is smoothed is correlated as a gaussian sqrt(2) wider
+    smoothing = beam * island_fit.FWHM2CC / 2
+    noise = gaussian_filter(rng.normal(size=(size, size)), smoothing, mode="wrap")
+    noise /= noise.std()
+    noise = np.sqrt(1 - white) * noise + np.sqrt(white) * rng.normal(size=(size, size))
+    truth = dict(
+        amp=60.0,
+        xo=size / 2 + 0.3,
+        yo=size / 2 - 0.2,
+        sx=2 * beam * island_fit.FWHM2CC,
+        sy=1.2 * beam * island_fit.FWHM2CC,
+        theta=20.0,
+    )
+    x, y = np.indices((size, size))
+    data = noise + elliptical_gaussian(x, y, *truth.values())
+    data[data < 5] = np.nan
+    params = lmfit.Parameters()
+    params.add("c0_amp", value=np.nanmax(data), min=30, max=120)
+    params.add("c0_xo", value=size / 2, min=size / 2 - 3, max=size / 2 + 3)
+    params.add("c0_yo", value=size / 2, min=size / 2 - 3, max=size / 2 + 3)
+    params.add(
+        "c0_sx", value=1.1 * truth["sx"], min=0.5 * truth["sx"], max=2 * truth["sx"]
+    )
+    params.add(
+        "c0_sy", value=0.9 * truth["sy"], min=0.5 * truth["sy"], max=2 * truth["sy"]
+    )
+    params.add("c0_theta", value=15.0)
+    params.add("c0_flags", value=0, vary=False)
+    params.add("components", value=1, vary=False)
+    return data, params, truth
+
+
+@pytest.mark.parametrize("beam", [5, 12])
+def test_fit_pixels_of_a_well_sampled_image(beam):
+    """
+    The fit has uncertainties, and they are right, however many pixels there
+    are across the beam. With 12 pixels, nearly half of the sources had no
+    uncertainties, and the others had uncertainties that were far too small.
+    """
+    pulls = []
+    for seed in range(6):
+        data, params, truth = island_in_correlated_noise(beam, seed)
+        model = island_fit.fit_pixels(
+            data, params, pixbeam=Beam(beam, beam, 0.0), noise=1.0, docov=True
+        ).model
+        for name, true in truth.items():
+            parameter = model["c0_" + name]
+            if not (parameter.stderr is not None and parameter.stderr > 0):
+                raise AssertionError(
+                    f"seed {seed}: the uncertainty of {name} is {parameter.stderr}"
+                )
+            pulls.append((parameter.value - true) / parameter.stderr)
+    # 36 measurements: none is far from the truth, and their scatter is that of
+    # their uncertainties
+    if np.max(np.abs(pulls)) > PULL:
+        raise AssertionError(f"a measurement is {np.max(np.abs(pulls)):.1f} sigma off")
+    if not 0.6 < np.std(pulls) < 1.5:
+        raise AssertionError(f"the measurements scatter by {np.std(pulls):.2f} sigma")
 
 
 def test_to_components(field):

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import lmfit
 import numpy as np
+import pytest
 from astropy.io import fits
 
 from AegeanTools import fitting
@@ -211,6 +212,90 @@ def test_covar_errors_singular():
             if not np.isnan(stderr):
                 raise AssertionError(f"stderr of {p} is {stderr}")
             fitted["c0_" + p].stderr = None
+
+
+FWHM2CC = 1 / (2 * np.sqrt(2 * np.log(2)))
+
+
+def correlation_of_a_beam(beam, size):
+    """
+    The correlation that the fit takes the noise to have, between all the pixels
+    of a square image whose beam has a FWHM of this many pixels
+    """
+    x, y = map(np.ravel, np.indices((size, size)))
+    sigma = beam * FWHM2CC / np.sqrt(2)
+    return fitting.Cmatrix(x, y, sigma, sigma, 0.0)
+
+
+def with_a_floor(C, floor=1e-3):
+    """The same correlation, of noise that has a part which is not correlated"""
+    return (1 - floor) * C + floor * np.eye(len(C))
+
+
+def source_in_a_beam(beam, size):
+    """A model of an extended source in the middle of the image, all of it fitted"""
+    model = lmfit.Parameters()
+    values = dict(
+        amp=60.0,
+        xo=size / 2 + 0.3,
+        yo=size / 2 - 0.2,
+        sx=2 * beam * FWHM2CC,
+        sy=1.2 * beam * FWHM2CC,
+        theta=20.0,
+    )
+    for name, value in values.items():
+        model.add("c0_" + name, value, vary=True)
+    model.add("components", 1, vary=False)
+    return model
+
+
+# The pixels across the beam, and the size of the image. With 12 pixels across
+# the beam the correlation matrix can not be inverted
+SAMPLINGS = [(3.5, 16), (12, 36)]
+
+
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_covar_errors_of_a_well_sampled_image(beam, size):
+    """
+    The uncertainties are numbers, however many pixels there are across the
+    beam. They were calculated with the inverse of the correlation matrix,
+    which does not exist for a beam of many pixels: they were then nan, or ten
+    times too small.
+    """
+    C = correlation_of_a_beam(beam, size)
+    data = np.ones((size, size))
+    found = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C)
+    )
+    # A little noise that is not correlated makes a matrix that can be inverted,
+    # and changes the uncertainties by a part in a hundred
+    floored = with_a_floor(C)
+    x, y = map(np.ravel, np.indices((size, size)))
+    J = fitting.lmfit_jacobian(source_in_a_beam(beam, size), x, y)
+    expected = np.sqrt(np.diag(np.linalg.inv(J.T @ np.linalg.inv(floored) @ J)))
+    names = ["amp", "xo", "yo", "sx", "sy", "theta"]
+    errors = np.array([found["c0_" + name].stderr for name in names])
+    if not np.all(np.isfinite(errors)) or np.any(errors <= 0):
+        raise AssertionError(f"the uncertainties are {errors}")
+    if not np.allclose(errors, expected, rtol=0.03):
+        raise AssertionError(f"the uncertainties are {errors}, not {expected}")
+
+
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_covar_errors_makes_B_when_only_C_is_given(beam, size):
+    """The uncertainties are the same with B, and with the C that it is made from"""
+    C = correlation_of_a_beam(beam, size)
+    data = np.ones((size, size))
+    with_B = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C)
+    )
+    with_C = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=None, C=C
+    )
+    for name in ["amp", "xo", "yo", "sx", "sy", "theta"]:
+        a, b = with_B["c0_" + name].stderr, with_C["c0_" + name].stderr
+        if not np.isclose(a, b, rtol=1e-9):
+            raise AssertionError(f"{name}: {a} with B and {b} with C")
 
 
 def make_elongated_model(amp=1, theta=25, prefix="c0_", xo=20, yo=20):

@@ -316,8 +316,9 @@ def fit_pixels(
     else:
         C = B = None
     result, _ = do_lmfit(data, params, B=B)
-    # the uncertainties, for which the fit has to know the noise
-    model = covar_errors(result.params, data, errs=noise, B=B, C=C)
+    # the uncertainties, for which the fit has to know the noise. They are made
+    # with B, as the fit was
+    model = covar_errors(result.params, data, errs=noise, B=B)
     return PixelFit(result=result, model=model)
 
 
