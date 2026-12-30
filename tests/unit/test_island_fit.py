@@ -26,7 +26,7 @@ from AegeanTools import _island_fit as island_fit
 from AegeanTools import flags
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanNaNModelError
-from AegeanTools.fitting import elliptical_gaussian
+from AegeanTools.fitting import Cmatrix, elliptical_gaussian
 from AegeanTools.models import ComponentSource, IslandSource
 from AegeanTools.wcs_helpers import Beam
 
@@ -583,6 +583,64 @@ def test_fit_pixels_of_a_well_sampled_image(beam):
         raise AssertionError(f"a measurement is {np.max(np.abs(pulls)):.1f} sigma off")
     if not 0.6 < np.std(pulls) < 1.5:
         raise AssertionError(f"the measurements scatter by {np.std(pulls):.2f} sigma")
+
+
+@pytest.mark.parametrize("beam", [5, 8])
+def test_fit_pixels_in_noise_that_is_partly_white(beam):
+    """
+    A twentieth of the variance of the noise is not correlated between pixels,
+    which the fit does not expect, and its measurements and uncertainties are
+    still right. Without the floor in the correlation they were not: the
+    measurements scattered by 6 times their uncertainties with a beam of 5
+    pixels, and by 200 times with a beam of 8.
+    """
+    pulls = []
+    for seed in range(6):
+        data, params, truth = island_in_correlated_noise(beam, seed, white=0.05)
+        model = island_fit.fit_pixels(
+            data, params, pixbeam=Beam(beam, beam, 0.0), noise=1.0, docov=True
+        ).model
+        pulls += [
+            (model["c0_" + name].value - true) / model["c0_" + name].stderr
+            for name, true in truth.items()
+        ]
+    if np.max(np.abs(pulls)) > PULL:
+        raise AssertionError(f"a measurement is {np.max(np.abs(pulls)):.1f} sigma off")
+    if not 0.6 < np.std(pulls) < 1.5:
+        raise AssertionError(f"the measurements scatter by {np.std(pulls):.2f} sigma")
+
+
+@pytest.mark.parametrize("beam", [3.5, 5, 12])
+def test_noise_correlation(beam):
+    """
+    The correlation of the noise between the pixels of an island: that of
+    fitting.Cmatrix with a floor, which limits how small its eigenvalues are,
+    and so how much weight the fit can give to a pattern of pixels
+    """
+    data, _, _ = island_in_correlated_noise(beam, seed=0)
+    pixbeam = Beam(beam, 0.8 * beam, 30.0)
+    C = island_fit.noise_correlation(data, pixbeam)
+    pixels = int(np.isfinite(data).sum())
+    if C.shape != (pixels, pixels):
+        raise AssertionError(f"{C.shape} for {pixels} pixels")
+    if not np.array_equal(np.diag(C), np.ones(pixels)):
+        raise AssertionError("a pixel is not correlated with itself by 1")
+    if not np.allclose(C, C.T, rtol=0, atol=1e-12):
+        raise AssertionError("the correlation is not symmetric")
+    # the pixels are in the order of numpy.where, and blank pixels are left out
+    rows, cols = np.where(np.isfinite(data))
+    scale = island_fit.FWHM2CC * island_fit.NOISE_CORRELATION
+    gaussian = Cmatrix(rows, cols, pixbeam.a * scale, pixbeam.b * scale, pixbeam.pa)
+    floor = island_fit.NOISE_FLOOR
+    if not np.allclose(C, (1 - floor) * gaussian + floor * np.eye(pixels)):
+        raise AssertionError("the correlation is not a gaussian with a floor")
+    # without the floor the smallest eigenvalue is far below it for a beam of
+    # many pixels, and with it none is
+    smallest = np.linalg.eigvalsh(C)[0]
+    if not smallest > 0.99 * floor:
+        raise AssertionError(f"the smallest eigenvalue is {smallest}")
+    if beam >= 12 and not np.linalg.eigvalsh(gaussian)[0] < 1e-6 * floor:
+        raise AssertionError("the matrix is not singular without a floor either")
 
 
 def test_to_components(field):

@@ -52,6 +52,13 @@ FWHM2CC = 1 / CC2FHWM
 # this much narrower than the beam
 NOISE_CORRELATION = 1 / np.sqrt(2)
 
+# and this part of its variance is taken not to be correlated between pixels at
+# all. Without it there are patterns of pixels, such as those that change from
+# one pixel to the next, in which the noise would have no power. The fit gives
+# such a pattern all the weight it can, so that anything in it that is not the
+# source, however small, decides the fit. See noise_correlation
+NOISE_FLOOR = 1e-3
+
 
 @dataclass(frozen=True, eq=False)
 class Island:
@@ -272,6 +279,55 @@ def make_island(
     )
 
 
+def noise_correlation(data: NDArray[np.floating], pixbeam: Beam) -> NDArray[np.float64]:
+    """
+    How the noise is taken to be correlated between the pixels of an island:
+    as a gaussian with the shape of the beam, made narrower by
+    NOISE_CORRELATION, for all of the variance but NOISE_FLOOR, which is not
+    correlated.
+
+    Parameters
+    ----------
+    data : 2d-array
+        The pixels of the island, and blank for those that are not fitted.
+
+    pixbeam : :class:`AegeanTools.wcs_helpers.Beam`
+        The beam in pixels.
+
+    Returns
+    -------
+    C : 2d-array
+        The correlation of every pixel that is not blank with every other, in
+        the order that numpy.where gives them. A pixel has a correlation of 1
+        with itself.
+
+    Notes
+    -----
+    The floor is a small number, and what it does is large. Without it the
+    smallest eigenvalues of this matrix are near zero: for a beam of 8 pixels
+    or more they are zero to the precision of the numbers. The fit weights each
+    pattern of pixels by the inverse of its eigenvalue, so those patterns had
+    weights that were limited only by an arbitrary clamp. The floor is a lower
+    limit to the eigenvalues, and so an upper limit to the weights.
+
+    With the floor at 1e-4 to 1e-2 the results are the same for noise that is
+    correlated. Noise that is not correlated needs 1e-3 or more: without a
+    floor the fit of such an image is wrong altogether.
+    """
+    mx, my = np.where(np.isfinite(data))
+    C = Cmatrix(
+        mx,
+        my,
+        pixbeam.a * FWHM2CC * NOISE_CORRELATION,
+        pixbeam.b * FWHM2CC * NOISE_CORRELATION,
+        pixbeam.pa,
+    )
+    # a pixel still has the variance of the noise, of which the floor is a part
+    C *= 1 - NOISE_FLOOR
+    C[np.diag_indices_from(C)] += NOISE_FLOOR
+    return C
+
+
 def fit_pixels(
     data: NDArray[np.floating],
     params: lmfit.Parameters,
@@ -301,20 +357,8 @@ def fit_pixels(
     docov : bool
         Take the correlation of the noise between pixels into account.
     """
-    C: NDArray[np.float64] | None
-    B: NDArray[np.float64] | None
-    if docov:
-        mx, my = np.where(np.isfinite(data))
-        C = Cmatrix(
-            mx,
-            my,
-            pixbeam.a * FWHM2CC * NOISE_CORRELATION,
-            pixbeam.b * FWHM2CC * NOISE_CORRELATION,
-            pixbeam.pa,
-        )
-        B = Bmatrix(C)
-    else:
-        C = B = None
+    # B is what the fit weights the pixels with, see fitting.Bmatrix
+    B = Bmatrix(noise_correlation(data, pixbeam)) if docov else None
     result, _ = do_lmfit(data, params, B=B)
     # the uncertainties, for which the fit has to know the noise. They are made
     # with B, as the fit was

@@ -73,10 +73,12 @@ def test_default_mode_in_noise_correlated_as_the_beam():
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="In noise that is not correlated the default mode does not just give "
-    "uncertainties that are too small, its fits are wrong: the position angles "
-    "scatter by 30 degrees with a quoted uncertainty of 0.5. Such images need "
-    "--nocov",
+    reason="In noise that is not correlated the default mode weights the pixels "
+    "as if it were. Its uncertainties are too large, by a factor of 2.2 for the "
+    "position and 1.5 for the peak flux, and the peak flux is 0.65 of its "
+    "uncertainty too low and the major axis 1.05 too high. Such images need "
+    "--nocov. Before the correlation had a floor the fits were wrong altogether: "
+    "the measurements scattered by 14 times their uncertainties",
 )
 def test_default_mode_in_white_noise():
     check(simulate.blind_metrics("white", True))
