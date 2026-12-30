@@ -1312,7 +1312,11 @@ def fit_islands(
       executor. From other processes their measurements can differ in the
       last digits: the fluxes by 1e-14 of their value on Linux, and the sky
       coordinates by up to 1e-7, as the WCS helper is not exactly the same
-      after it was sent to another process.
+      after it was sent to another process. A process with another number of
+      threads for linear algebra, as a worker of dask has one, gives other
+      last digits to the fit of an island of more than about a hundred
+      pixels, and a blend that is close to degenerate makes more of them: up
+      to 3e-4 of an uncertainty in the test image.
     """
     if batch < 1:
         raise ValueError(f"a batch of {batch} islands")

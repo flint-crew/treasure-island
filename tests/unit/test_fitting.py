@@ -258,14 +258,14 @@ SAMPLINGS = [(3.5, 16), (12, 36)]
 def test_covar_errors_of_a_well_sampled_image(beam, size):
     """
     The uncertainties are numbers, however many pixels there are across the
-    beam. They were calculated with the inverse of the correlation matrix,
-    which does not exist for a beam of many pixels: they were then nan, or ten
-    times too small.
+    beam, when B and C are both given, as the fit of an island gave them. They
+    were then calculated with the inverse of C, which does not exist for a beam
+    of many pixels: they were nan, or ten times too small.
     """
     C = correlation_of_a_beam(beam, size)
     data = np.ones((size, size))
     found = fitting.covar_errors(
-        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C)
+        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C), C=C
     )
     # A little noise that is not correlated makes a matrix that can be inverted,
     # and changes the uncertainties by a part in a hundred
@@ -322,7 +322,7 @@ def test_Bmatrix_is_a_root_of_the_inverse(beam, size):
         raise AssertionError(f"chi squared is {chi2} and not {expected}")
 
 
-def test_Bmatrix_of_a_matrix_without_a_Cholesky_factor():
+def test_Bmatrix_of_a_matrix_without_a_Cholesky_factor(monkeypatch):
     """
     A matrix with an eigenvalue that is not above zero has no Cholesky factor.
     B is then made from its eigenvalues, the smallest of which are given a
@@ -332,7 +332,25 @@ def test_Bmatrix_of_a_matrix_without_a_Cholesky_factor():
     C = np.array([[1.0, 2.0], [2.0, 1.0]])
     if not np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
         raise AssertionError("B is not the one from the eigenvalues")
-    # the correlation of a beam of 12 pixels, without a floor, is singular
+
+    # and so it is if the factor can not be inverted, which LAPACK says with a
+    # number that is not zero
+    C = with_a_floor(correlation_of_a_beam(3.5, 8))
+    if np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("this matrix has a Cholesky factor that is not used")
+    monkeypatch.setattr(
+        fitting.lapack, "dtrtri", lambda matrix, **kwargs: (matrix, 1), raising=True
+    )
+    if not np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("B is not the one from the eigenvalues")
+
+
+def test_Bmatrix_of_a_singular_matrix():
+    """
+    The correlation of a beam of 12 pixels, without a floor, is singular to the
+    precision of the numbers. There is a B for it all the same, by whichever
+    of the two ways
+    """
     C = correlation_of_a_beam(12, 36)
     B = fitting.Bmatrix(C)
     if B.shape != C.shape or not np.all(np.isfinite(B)):

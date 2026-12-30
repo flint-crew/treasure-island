@@ -207,17 +207,23 @@ def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     to the precision of the numbers. The matrix that the fit of an island
     makes, which has a floor, always has one. A correlation without a floor
     does not for a beam of many pixels, and then B is made from the
-    eigenvalues, as it was. See `_bmatrix_eigen`
+    eigenvalues, as it was. See `_bmatrix_eigen`, which gives the smallest
+    eigenvalues a minimum. A matrix that has a Cholesky factor gets no such
+    minimum, however small its eigenvalues are.
     """
     try:
         L = cholesky(C, lower=True)
     except np.linalg.LinAlgError:
         return _bmatrix_eigen(C)
-    # the inverse of a triangular matrix, which is written over L
-    inverse, info = lapack.dtrtri(L, lower=1, overwrite_c=1)
+    # The inverse of a triangular matrix is written over it, if it is in the
+    # order of Fortran. Whichever order L is in, its transpose is in the other
+    if L.flags.f_contiguous:
+        inverse, info = lapack.dtrtri(L, lower=1, overwrite_c=1)
+        B: NDArray[np.float64] = inverse.T
+    else:
+        B, info = lapack.dtrtri(L.T, lower=0, overwrite_c=1)
     if info != 0:
         return _bmatrix_eigen(C)
-    B: NDArray[np.float64] = inverse.T
     return B
 
 
