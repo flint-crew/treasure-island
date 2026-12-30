@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import lmfit
 import numpy as np
+import pytest
 from astropy.io import fits
 
 from AegeanTools import fitting
@@ -211,6 +212,196 @@ def test_covar_errors_singular():
             if not np.isnan(stderr):
                 raise AssertionError(f"stderr of {p} is {stderr}")
             fitted["c0_" + p].stderr = None
+
+
+FWHM2CC = 1 / (2 * np.sqrt(2 * np.log(2)))
+
+
+def correlation_of_a_beam(beam, size):
+    """
+    The correlation that the fit takes the noise to have, between all the pixels
+    of a square image whose beam has a FWHM of this many pixels
+    """
+    x, y = map(np.ravel, np.indices((size, size)))
+    sigma = beam * FWHM2CC / np.sqrt(2)
+    return fitting.Cmatrix(x, y, sigma, sigma, 0.0)
+
+
+def with_a_floor(C, floor=1e-3):
+    """The same correlation, of noise that has a part which is not correlated"""
+    return (1 - floor) * C + floor * np.eye(len(C))
+
+
+def source_in_a_beam(beam, size):
+    """A model of an extended source in the middle of the image, all of it fitted"""
+    model = lmfit.Parameters()
+    values = dict(
+        amp=60.0,
+        xo=size / 2 + 0.3,
+        yo=size / 2 - 0.2,
+        sx=2 * beam * FWHM2CC,
+        sy=1.2 * beam * FWHM2CC,
+        theta=20.0,
+    )
+    for name, value in values.items():
+        model.add("c0_" + name, value, vary=True)
+    model.add("components", 1, vary=False)
+    return model
+
+
+# The pixels across the beam, and the size of the image. With 12 pixels across
+# the beam the correlation matrix can not be inverted
+SAMPLINGS = [(3.5, 16), (12, 36)]
+
+
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_covar_errors_of_a_well_sampled_image(beam, size):
+    """
+    The uncertainties are numbers, however many pixels there are across the
+    beam, when B and C are both given, as the fit of an island gave them. They
+    were then calculated with the inverse of C, which does not exist for a beam
+    of many pixels: they were nan, or ten times too small.
+    """
+    C = correlation_of_a_beam(beam, size)
+    data = np.ones((size, size))
+    found = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C), C=C
+    )
+    # A little noise that is not correlated makes a matrix that can be inverted,
+    # and changes the uncertainties by a part in a hundred
+    floored = with_a_floor(C)
+    x, y = map(np.ravel, np.indices((size, size)))
+    J = fitting.lmfit_jacobian(source_in_a_beam(beam, size), x, y)
+    expected = np.sqrt(np.diag(np.linalg.inv(J.T @ np.linalg.inv(floored) @ J)))
+    names = ["amp", "xo", "yo", "sx", "sy", "theta"]
+    errors = np.array([found["c0_" + name].stderr for name in names])
+    if not np.all(np.isfinite(errors)) or np.any(errors <= 0):
+        raise AssertionError(f"the uncertainties are {errors}")
+    if not np.allclose(errors, expected, rtol=0.03):
+        raise AssertionError(f"the uncertainties are {errors}, not {expected}")
+
+
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_covar_errors_makes_B_when_only_C_is_given(beam, size):
+    """The uncertainties are the same with B, and with the C that it is made from"""
+    C = correlation_of_a_beam(beam, size)
+    data = np.ones((size, size))
+    with_B = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=fitting.Bmatrix(C)
+    )
+    with_C = fitting.covar_errors(
+        source_in_a_beam(beam, size), data, errs=1.0, B=None, C=C
+    )
+    for name in ["amp", "xo", "yo", "sx", "sy", "theta"]:
+        a, b = with_B["c0_" + name].stderr, with_C["c0_" + name].stderr
+        if not np.isclose(a, b, rtol=1e-9):
+            raise AssertionError(f"{name}: {a} with B and {b} with C")
+
+
+@pytest.mark.parametrize("beam, size", SAMPLINGS)
+def test_Bmatrix_is_a_root_of_the_inverse(beam, size):
+    """
+    B.dot(B') is the inverse of C, which is all that the fit needs of B. It is
+    made from the Cholesky factor of C, and is the same to the fit as the one
+    that is made from the eigenvalues, which was the only one.
+    """
+    C = with_a_floor(correlation_of_a_beam(beam, size))
+    identity = np.eye(len(C))
+    B, from_eigenvalues = fitting.Bmatrix(C), fitting._bmatrix_eigen(C)
+    for name, matrix in [("Bmatrix", B), ("_bmatrix_eigen", from_eigenvalues)]:
+        if not np.allclose(matrix @ matrix.T @ C, identity, rtol=0, atol=1e-8):
+            raise AssertionError(f"{name} is not a root of the inverse of C")
+    # this one is triangular, which the other is not: they are not the same
+    # matrix, and they weight a residual to the same chi squared
+    if not np.array_equal(B, np.triu(B)) or np.allclose(B, from_eigenvalues):
+        raise AssertionError("B is not made from a Cholesky factor")
+    residual = np.random.default_rng(2).normal(size=len(C))
+    chi2 = np.sum((residual @ B) ** 2)
+    expected = np.sum((residual @ from_eigenvalues) ** 2)
+    if not np.isclose(chi2, expected, rtol=1e-9):
+        raise AssertionError(f"chi squared is {chi2} and not {expected}")
+
+
+def test_Bmatrix_of_a_matrix_without_a_Cholesky_factor(monkeypatch):
+    """
+    A matrix with an eigenvalue that is not above zero has no Cholesky factor.
+    B is then made from its eigenvalues, the smallest of which are given a
+    minimum, as it always was
+    """
+    # eigenvalues of 3 and -1
+    C = np.array([[1.0, 2.0], [2.0, 1.0]])
+    if not np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("B is not the one from the eigenvalues")
+
+    # and so it is if the factor can not be inverted, which LAPACK says with a
+    # number that is not zero
+    C = with_a_floor(correlation_of_a_beam(3.5, 8))
+    if np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("this matrix has a Cholesky factor that is not used")
+    monkeypatch.setattr(
+        fitting.lapack, "dtrtri", lambda matrix, **kwargs: (matrix, 1), raising=True
+    )
+    if not np.array_equal(fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        raise AssertionError("B is not the one from the eigenvalues")
+
+
+def test_Bmatrix_of_a_singular_matrix():
+    """
+    The correlation of a beam of 12 pixels, without a floor, is singular to the
+    precision of the numbers. There is a B for it all the same, by whichever
+    of the two ways
+    """
+    C = correlation_of_a_beam(12, 36)
+    B = fitting.Bmatrix(C)
+    if B.shape != C.shape or not np.all(np.isfinite(B)):
+        raise AssertionError("there is no B for a singular matrix")
+
+
+def test_the_fit_is_the_same_with_either_B():
+    """A fit does not depend on which root of the inverse of C it is given"""
+    size = 16
+    x, y = np.indices((size, size))
+    rng = np.random.default_rng(3)
+    data = fitting.ntwodgaussian_lmfit(source_in_a_beam(3.5, size))(x, y)
+    data += rng.normal(size=(size, size))
+    C = with_a_floor(correlation_of_a_beam(3.5, size))
+    found = []
+    for B in (fitting.Bmatrix(C), fitting._bmatrix_eigen(C)):
+        start = source_in_a_beam(3.5, size)
+        start["c0_amp"].value = 50
+        result, _ = fitting.do_lmfit(data, start, B=B)
+        model = fitting.covar_errors(result.params, data, errs=1.0, B=B)
+        found.append(
+            [
+                (model["c0_" + name].value, model["c0_" + name].stderr)
+                for name in ["amp", "xo", "yo", "sx", "sy", "theta"]
+            ]
+        )
+    if not np.allclose(found[0], found[1], rtol=1e-6):
+        raise AssertionError(f"{found[0]} with one B and {found[1]} with the other")
+
+
+def test_do_lmfit_gives_the_residual_of_the_model():
+    """
+    A fit that weights the pixels with B still gives model - data as its
+    residual, and not the weighted residual that it worked with
+    """
+    size = 16
+    x, y = np.indices((size, size))
+    truth = source_in_a_beam(3.5, size)
+    rng = np.random.default_rng(1)
+    data = fitting.ntwodgaussian_lmfit(truth)(x, y) + rng.normal(size=(size, size))
+    start = source_in_a_beam(3.5, size)
+    start["c0_amp"].value = 50
+    B = fitting.Bmatrix(with_a_floor(correlation_of_a_beam(3.5, size)))
+    result, _ = fitting.do_lmfit(data, start, B=B)
+    if np.isclose(result.params["c0_amp"].value, 50):
+        raise AssertionError("nothing was fit")
+    expected = (fitting.ntwodgaussian_lmfit(result.params)(x, y) - data).ravel()
+    if not np.allclose(result.residual, expected, rtol=0, atol=1e-12):
+        raise AssertionError(
+            f"the residual is off by {np.max(np.abs(result.residual - expected))}"
+        )
 
 
 def make_elongated_model(amp=1, theta=25, prefix="c0_", xo=20, yo=20):

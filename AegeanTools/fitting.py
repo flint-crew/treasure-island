@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import lmfit
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import eigh, inv
+from scipy.linalg import cholesky, eigh, inv, lapack
 
 from AegeanTools.logging import logger
 
@@ -178,8 +178,12 @@ def Cmatrix(
 
 def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     """
-    Calculate a matrix which is effectively the square root of the
-    correlation matrix C
+    Calculate a matrix which is effectively the square root of the inverse of
+    the correlation matrix C.
+
+    The fit multiplies its residuals by B. If the noise is correlated between
+    pixels as C says, what comes out is noise that is not correlated at all,
+    which is what a least squares fit is for.
 
     Parameters
     ----------
@@ -190,6 +194,57 @@ def Bmatrix(C: NDArray[np.float64]) -> NDArray[np.float64]:
     -------
     B : 2d array
         A matrix B such the B.dot(B') = inv(C)
+
+    Notes
+    -----
+    There are many such matrices, and they all give the same fit. The one that
+    is made here is from the Cholesky factor of C, which is the triangular
+    matrix L with L.dot(L') = C. Then inv(C) = inv(L)'.dot(inv(L)), so that B
+    is inv(L)'. This takes a tenth of the time of the eigenvalues of C, which
+    B was made from before.
+
+    A matrix has a Cholesky factor if none of its eigenvalues is zero or less,
+    to the precision of the numbers. The matrix that the fit of an island
+    makes, which has a floor, always has one. A correlation without a floor
+    does not for a beam of many pixels, and then B is made from the
+    eigenvalues, as it was. See `_bmatrix_eigen`, which gives the smallest
+    eigenvalues a minimum. A matrix that has a Cholesky factor gets no such
+    minimum, however small its eigenvalues are.
+    """
+    try:
+        L = cholesky(C, lower=True)
+    except np.linalg.LinAlgError:
+        return _bmatrix_eigen(C)
+    # The inverse of a triangular matrix is written over it, if it is in the
+    # order of Fortran. Whichever order L is in, its transpose is in the other
+    if L.flags.f_contiguous:
+        inverse, info = lapack.dtrtri(L, lower=1, overwrite_c=1)
+        B: NDArray[np.float64] = inverse.T
+    else:
+        B, info = lapack.dtrtri(L.T, lower=0, overwrite_c=1)
+    if info != 0:
+        return _bmatrix_eigen(C)
+    return B
+
+
+def _bmatrix_eigen(C: NDArray[np.float64]) -> NDArray[np.float64]:
+    """
+    Calculate a matrix which is effectively the square root of the inverse of
+    the correlation matrix C, from its eigenvalues. This works for any matrix,
+    and is what `AegeanTools.fitting.Bmatrix` does for one that has no
+    Cholesky factor.
+
+    Parameters
+    ----------
+    C : 2d array
+        A covariance matrix
+
+    Returns
+    -------
+    B : 2d array
+        A matrix B such the B.dot(B') = inv(C), if no eigenvalue of C is less
+        than 1e-9 of the largest. Those that are less are taken to be that, so
+        that the inverse exists.
     """
     # this version of finding the square root of the inverse matrix
     # suggested by Cath Trott
@@ -1389,9 +1444,11 @@ def do_lmfit(
             residual, params, kws={"x": mask[0], "y": mask[1], "B": B, "errs": errs}
         )
 
-    # Remake the residual so that it is once again (model - data)
+    # The fit made the residual into what it is with B. Make it (model - data)
+    # again, from the model: undoing B needs its inverse, which takes as long
+    # as making B did
     if B is not None:
-        result.residual = result.residual.dot(inv(B))
+        result.residual = residual(result.params, mask[0], mask[1])
     return result, params
 
 
@@ -1420,40 +1477,41 @@ def covar_errors(
         Image noise.
 
     B : 2d-array
-        B matrix.
+        B matrix, which the fit was made with. See `AegeanTools.fitting.Bmatrix`
 
     C : 2d-array
-        C matrix. Optional. If supplied then Bmatrix will not be used.
+        C matrix. Optional, and only used when B is not given: B is then made
+        from it.
 
     Returns
     -------
     params : lmfit.Parameters
         Modified model.
+
+    Notes
+    -----
+    The uncertainties are those of the fit that B was used for, so they are
+    calculated with B as well. They used to be calculated with the inverse of
+    C, and C can not be inverted for an image with many pixels across its beam:
+    the uncertainties were then wrong, or not numbers at all.
     """
 
     mask = np.where(np.isfinite(data))
     onesigma: NDArray[Any] | list[float]
 
-    # calculate the proper parameter errors and copy them across.
-    if C is not None:
-        try:
-            J = lmfit_jacobian(params, mask[0], mask[1], errs=errs)
-            covar = np.transpose(J).dot(inv(C)).dot(J)
-            covar = inv(covar)
-            onesigma = np.sqrt(np.diag(covar))
-        except (np.linalg.LinAlgError, ValueError):
-            C = None
+    if B is None and C is not None:
+        B = Bmatrix(C)
 
-    if C is None:
-        try:
-            J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
-            covar = np.transpose(J).dot(J)
-            covar = inv(covar)
-            onesigma = np.sqrt(np.diag(covar))
-        except (np.linalg.LinAlgError, ValueError):
-            # the errors are unknown, which becomes an error of -1 later on
-            onesigma = [np.nan] * len(params)
-            covar = None
+    # calculate the proper parameter errors and copy them across.
+    try:
+        J = lmfit_jacobian(params, mask[0], mask[1], B=B, errs=errs)
+        covar = np.transpose(J).dot(J)
+        covar = inv(covar)
+        onesigma = np.sqrt(np.diag(covar))
+    except (np.linalg.LinAlgError, ValueError):
+        # the errors are unknown, which becomes an error of -1 later on
+        onesigma = [np.nan] * len(params)
+        covar = None
 
     # onesigma has the errors of all the components, one after the other
     fitted = [

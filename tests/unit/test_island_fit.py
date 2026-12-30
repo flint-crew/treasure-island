@@ -15,16 +15,20 @@ import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from typing import NamedTuple
 
+import lmfit
 import numpy as np
 import pytest
 from astropy.io import fits
+from scipy.ndimage import gaussian_filter
 
 import simulate
 from AegeanTools import _island_fit as island_fit
 from AegeanTools import flags
 from AegeanTools import source_finder as sf
 from AegeanTools.exceptions import AegeanNaNModelError
+from AegeanTools.fitting import Cmatrix, elliptical_gaussian
 from AegeanTools.models import ComponentSource, IslandSource
+from AegeanTools.wcs_helpers import Beam
 
 # the clips of the source finder, if none are given
 INNERCLIP, OUTERCLIP = 5, 4
@@ -510,6 +514,133 @@ def test_fit_pixels_scales_the_uncertainties_with_the_noise(field):
             raise AssertionError(f"{name} depends on the noise that is given")
         if not np.isclose(thrice[name].stderr, 3 * once[name].stderr):
             raise AssertionError(f"the uncertainty of {name} is not 3 times larger")
+
+
+def island_in_correlated_noise(beam, seed, white=0.0):
+    """
+    The pixels of an extended source that are above 5 sigma, in noise of rms 1
+    that is correlated as the fit takes it to be for a beam of this many pixels,
+    and the parameters to start its fit from. A part of the variance of the
+    noise can be white instead, which is not correlated at all.
+    """
+    size = int(8 * beam)
+    rng = np.random.default_rng(seed)
+    # white noise that is smoothed is correlated as a gaussian sqrt(2) wider
+    smoothing = beam * island_fit.FWHM2CC / 2
+    noise = gaussian_filter(rng.normal(size=(size, size)), smoothing, mode="wrap")
+    noise /= noise.std()
+    noise = np.sqrt(1 - white) * noise + np.sqrt(white) * rng.normal(size=(size, size))
+    truth = dict(
+        amp=60.0,
+        xo=size / 2 + 0.3,
+        yo=size / 2 - 0.2,
+        sx=2 * beam * island_fit.FWHM2CC,
+        sy=1.2 * beam * island_fit.FWHM2CC,
+        theta=20.0,
+    )
+    x, y = np.indices((size, size))
+    data = noise + elliptical_gaussian(x, y, *truth.values())
+    data[data < 5] = np.nan
+    params = lmfit.Parameters()
+    params.add("c0_amp", value=np.nanmax(data), min=30, max=120)
+    params.add("c0_xo", value=size / 2, min=size / 2 - 3, max=size / 2 + 3)
+    params.add("c0_yo", value=size / 2, min=size / 2 - 3, max=size / 2 + 3)
+    params.add(
+        "c0_sx", value=1.1 * truth["sx"], min=0.5 * truth["sx"], max=2 * truth["sx"]
+    )
+    params.add(
+        "c0_sy", value=0.9 * truth["sy"], min=0.5 * truth["sy"], max=2 * truth["sy"]
+    )
+    params.add("c0_theta", value=15.0)
+    params.add("c0_flags", value=0, vary=False)
+    params.add("components", value=1, vary=False)
+    return data, params, truth
+
+
+@pytest.mark.parametrize("beam", [5, 12])
+def test_fit_pixels_of_a_well_sampled_image(beam):
+    """
+    The fit has uncertainties, and they are right, however many pixels there
+    are across the beam. With 12 pixels, nearly half of the sources had no
+    uncertainties, and the others had uncertainties that were far too small.
+    """
+    pulls = []
+    for seed in range(6):
+        data, params, truth = island_in_correlated_noise(beam, seed)
+        model = island_fit.fit_pixels(
+            data, params, pixbeam=Beam(beam, beam, 0.0), noise=1.0, docov=True
+        ).model
+        for name, true in truth.items():
+            parameter = model["c0_" + name]
+            if not (parameter.stderr is not None and parameter.stderr > 0):
+                raise AssertionError(
+                    f"seed {seed}: the uncertainty of {name} is {parameter.stderr}"
+                )
+            pulls.append((parameter.value - true) / parameter.stderr)
+    # 36 measurements: none is far from the truth, and their scatter is that of
+    # their uncertainties
+    if np.max(np.abs(pulls)) > PULL:
+        raise AssertionError(f"a measurement is {np.max(np.abs(pulls)):.1f} sigma off")
+    if not 0.6 < np.std(pulls) < 1.5:
+        raise AssertionError(f"the measurements scatter by {np.std(pulls):.2f} sigma")
+
+
+@pytest.mark.parametrize("beam", [5, 8])
+def test_fit_pixels_in_noise_that_is_partly_white(beam):
+    """
+    A twentieth of the variance of the noise is not correlated between pixels,
+    which the fit does not expect, and its measurements and uncertainties are
+    still right. Without the floor in the correlation they were not: the
+    measurements scattered by 6 times their uncertainties with a beam of 5
+    pixels, and by 200 times with a beam of 8.
+    """
+    pulls = []
+    for seed in range(6):
+        data, params, truth = island_in_correlated_noise(beam, seed, white=0.05)
+        model = island_fit.fit_pixels(
+            data, params, pixbeam=Beam(beam, beam, 0.0), noise=1.0, docov=True
+        ).model
+        pulls += [
+            (model["c0_" + name].value - true) / model["c0_" + name].stderr
+            for name, true in truth.items()
+        ]
+    if np.max(np.abs(pulls)) > PULL:
+        raise AssertionError(f"a measurement is {np.max(np.abs(pulls)):.1f} sigma off")
+    if not 0.6 < np.std(pulls) < 1.5:
+        raise AssertionError(f"the measurements scatter by {np.std(pulls):.2f} sigma")
+
+
+@pytest.mark.parametrize("beam", [3.5, 5, 12])
+def test_noise_correlation(beam):
+    """
+    The correlation of the noise between the pixels of an island: that of
+    fitting.Cmatrix with a floor, which limits how small its eigenvalues are,
+    and so how much weight the fit can give to a pattern of pixels
+    """
+    data, _, _ = island_in_correlated_noise(beam, seed=0)
+    pixbeam = Beam(beam, 0.8 * beam, 30.0)
+    C = island_fit.noise_correlation(data, pixbeam)
+    pixels = int(np.isfinite(data).sum())
+    if C.shape != (pixels, pixels):
+        raise AssertionError(f"{C.shape} for {pixels} pixels")
+    if not np.array_equal(np.diag(C), np.ones(pixels)):
+        raise AssertionError("a pixel is not correlated with itself by 1")
+    if not np.allclose(C, C.T, rtol=0, atol=1e-12):
+        raise AssertionError("the correlation is not symmetric")
+    # the pixels are in the order of numpy.where, and blank pixels are left out
+    rows, cols = np.where(np.isfinite(data))
+    scale = island_fit.FWHM2CC * island_fit.NOISE_CORRELATION
+    gaussian = Cmatrix(rows, cols, pixbeam.a * scale, pixbeam.b * scale, pixbeam.pa)
+    floor = island_fit.NOISE_FLOOR
+    if not np.allclose(C, (1 - floor) * gaussian + floor * np.eye(pixels)):
+        raise AssertionError("the correlation is not a gaussian with a floor")
+    # without the floor the smallest eigenvalue is far below it for a beam of
+    # many pixels, and with it none is
+    smallest = np.linalg.eigvalsh(C)[0]
+    if not smallest > 0.99 * floor:
+        raise AssertionError(f"the smallest eigenvalue is {smallest}")
+    if beam >= 12 and not np.linalg.eigvalsh(gaussian)[0] < 1e-6 * floor:
+        raise AssertionError("the matrix is not singular without a floor either")
 
 
 def test_to_components(field):

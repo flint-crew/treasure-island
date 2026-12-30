@@ -15,11 +15,13 @@ import sys
 
 import numpy as np
 import pytest
+import threadpoolctl
 
 from AegeanTools import _island_fit as island_fit
 from AegeanTools import source_finder as sf
 
 distributed = pytest.importorskip("distributed")
+dask = pytest.importorskip("dask")
 cloudpickle = pytest.importorskip("cloudpickle")
 
 # The workers cannot import this file, so its functions are sent to them whole
@@ -41,13 +43,29 @@ OPTIONS = dict(
 @pytest.fixture(scope="module")
 def client():
     """Two workers, each a process, as dask starts them if it is not told how"""
-    with (
-        distributed.LocalCluster(
-            n_workers=2, threads_per_worker=1, processes=True, dashboard_address=None
-        ) as cluster,
-        distributed.Client(cluster) as client,
-    ):
-        yield client
+    # So that its workers have one thread for linear algebra, dask sets these in
+    # the environment of the process that starts them, and leaves them there.
+    # They are put back, or the processes of every later test would have one
+    # thread as well, where the process of the tests has several
+    names = list(dask.config.get("distributed.nanny.pre-spawn-environ"))
+    before = {name: os.environ.get(name) for name in names}
+    try:
+        with (
+            distributed.LocalCluster(
+                n_workers=2,
+                threads_per_worker=1,
+                processes=True,
+                dashboard_address=None,
+            ) as cluster,
+            distributed.Client(cluster) as client,
+        ):
+            yield client
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def find(executor=None):
@@ -72,7 +90,14 @@ def check(sources, expected):
 
 @pytest.fixture(scope="module")
 def expected():
-    sources = find()
+    """
+    The sources of a fit without an executor, with one thread for linear
+    algebra, as a worker of dask has. The last digits of the matrix that weights
+    the pixels of an island depend on the number of threads, and the fit of a
+    blend that is close to degenerate makes more of them than last digits
+    """
+    with threadpoolctl.threadpool_limits(limits=1):
+        sources = find()
     if len(sources) < 100:
         raise AssertionError(f"only {len(sources)} sources")
     return sources
