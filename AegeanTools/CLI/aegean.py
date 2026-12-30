@@ -276,6 +276,18 @@ def main() -> int:
         help="Don't use the covariance of the data in the "
         "fitting proccess. [Default = False]",
     )
+    group4.add_argument(
+        "--initialisers",
+        dest="initialisers",
+        nargs="+",
+        choices=sorted(_island_fit.INITIALISERS),
+        default=None,
+        help="The ways to guess the components of an island. Each guess is "
+        "fitted, and the best fit is kept. 'peaks' alone is a component at "
+        "each local maximum, as before there were others. [default: "
+        + " ".join(_island_fit.DEFAULT_INITIALISERS)
+        + "]",
+    )
 
     # priorized fitting
     group5 = parser.add_argument_group(
@@ -577,6 +589,7 @@ def main() -> int:
                 cube_index=options.slice,
                 progress=options.progress,
                 executor=executor,
+                initialisers=options.initialisers,
             )
         finally:
             if executor is not None:

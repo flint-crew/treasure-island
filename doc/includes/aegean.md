@@ -13,7 +13,9 @@ usage: aegean [-h] [--find] [--hdu HDU_INDEX] [--beam BEAM BEAM BEAM] [--slice S
               [--forcebkg BKG] [--cores CORES] [--noise NOISEIMG] [--background BACKGROUNDIMG] [--psf IMGPSF]
               [--autoload] [--out OUTFILE] [--table TABLES] [--tformats] [--blankout] [--colprefix COLUMN_PREFIX]
               [--maxsummits MAX_SUMMITS] [--seedclip INNERCLIP] [--floodclip OUTERCLIP] [--island] [--nopositive]
-              [--negative] [--region REGION] [--nocov] [--priorized PRIORIZED] [--ratio RATIO] [--noregroup]
+              [--negative] [--region REGION] [--nocov]
+              [--initialisers {mixture,peaks,prominent} [{mixture,peaks,prominent} ...]]
+              [--priorized PRIORIZED] [--ratio RATIO] [--noregroup]
               [--input INPUT] [--catpsf CATPSF] [--regroup-eps REGROUP_EPS] [--save] [--outbase OUTBASE] [--debug]
               [--versions] [--cite]
               [image]
@@ -67,6 +69,10 @@ Source finding/fitting configuration options:
   --negative            Report sources with negative fluxes. [default: false]
   --region REGION       Use this regions file to restrict source finding in this image. Use MIMAS region (.mim) files.
   --nocov               Don't use the covariance of the data in the fitting proccess. [Default = False]
+  --initialisers {mixture,peaks,prominent} [{mixture,peaks,prominent} ...]
+                        The ways to guess the components of an island. Each guess is fitted, and the best fit is kept.
+                        'peaks' alone is a component at each local maximum, as before there were others. [default:
+                        peaks prominent mixture]
 
 Priorized Fitting config options:
   in addition to the above source fitting options

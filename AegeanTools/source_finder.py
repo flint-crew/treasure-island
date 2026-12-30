@@ -216,6 +216,11 @@ class SourceFinder:
     dobais: bool
         Not yet implemented. Default = False
 
+    initialisers : tuple of str
+        The ways to guess the components of an island, as names of
+        :data:`AegeanTools._island_fit.INITIALISERS`. Each guess is fitted and
+        the best fit is kept.
+
     sources : [ComponentSource|IslandSource|SimpleSource]
       List of sources that have been found/measured.
     """
@@ -225,6 +230,7 @@ class SourceFinder:
         self.blank = False
         self.docov = True
         self.dobias = False
+        self.initialisers: tuple[str, ...] = _island_fit.DEFAULT_INITIALISERS
         self.sources: list[_finding.Source] = []
 
     def _loaded(self) -> _image_data.ImageData:
@@ -558,15 +564,21 @@ class SourceFinder:
         sources : list
           The sources that were fit.
         """
-        # The initial guess and the conversion to sources are methods, which a
-        # subclass can replace, so they are the ones that are used
+        # The conversion to sources is a method, which a subclass can replace,
+        # so it is the one that is used. So is the initial guess, if a subclass
+        # has replaced it: it is then the only guess of an island. If not, the
+        # guesses are those of the initialisers
+        overridden = (
+            type(self).estimate_lmfit_parinfo is not SourceFinder.estimate_lmfit_parinfo
+        )
         return _finding.fit_island_data(
             self._loaded(),
             island_data,
             docov=self.docov,
             dobias=self.dobias,
-            estimate=self.estimate_lmfit_parinfo,
+            estimate=self.estimate_lmfit_parinfo if overridden else None,
             to_components=self.result_to_components,
+            initialisers=self.initialisers,
         )
 
     def find_sources_in_image(
@@ -593,6 +605,7 @@ class SourceFinder:
         cube_index: int | None = None,
         progress: bool = True,
         executor: Executor | None = None,
+        initialisers: Sequence[str] | None = None,
     ) -> list[_finding.Source]:
         """
         Run the Aegean source finder.
@@ -671,6 +684,17 @@ class SourceFinder:
             here as well if a subclass overrides estimate_lmfit_parinfo or
             result_to_components, which cannot be given to an executor.
 
+        initialisers : list of str
+            The ways to guess the components of an island, of "peaks",
+            "prominent" and "mixture": all three if not given. Each gives
+            one or more guesses of the model of an island. Every guess is
+            fitted, and the fit that is best for the number of its parameters
+            is the one that is kept: see
+            :func:`AegeanTools._island_fit.fit_island`. With "peaks" alone an
+            island has one guess, a component at each of its local maxima,
+            which is what Aegean always did. They are not used if a subclass
+            overrides estimate_lmfit_parinfo, which is then the only guess.
+
         Returns
         -------
         sources : list
@@ -684,6 +708,9 @@ class SourceFinder:
                 raise AssertionError("cores must be one or more")
         else:
             cores = multiprocessing.cpu_count()
+
+        # a name that is not known is an error before anything is loaded
+        self.initialisers = _island_fit.initialiser_names(initialisers)
 
         self.load_globals(
             filename,
@@ -757,6 +784,7 @@ class SourceFinder:
                 docov=self.docov,
                 dobias=self.dobias,
                 doislandflux=doislandflux,
+                initialisers=self.initialisers,
             ),
             blank=self.blank,
             fit_one=self._fit_island,
