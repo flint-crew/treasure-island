@@ -298,6 +298,29 @@ def test_covar_errors_makes_B_when_only_C_is_given(beam, size):
             raise AssertionError(f"{name}: {a} with B and {b} with C")
 
 
+def test_do_lmfit_gives_the_residual_of_the_model():
+    """
+    A fit that weights the pixels with B still gives model - data as its
+    residual, and not the weighted residual that it worked with
+    """
+    size = 16
+    x, y = np.indices((size, size))
+    truth = source_in_a_beam(3.5, size)
+    rng = np.random.default_rng(1)
+    data = fitting.ntwodgaussian_lmfit(truth)(x, y) + rng.normal(size=(size, size))
+    start = source_in_a_beam(3.5, size)
+    start["c0_amp"].value = 50
+    B = fitting.Bmatrix(with_a_floor(correlation_of_a_beam(3.5, size)))
+    result, _ = fitting.do_lmfit(data, start, B=B)
+    if np.isclose(result.params["c0_amp"].value, 50):
+        raise AssertionError("nothing was fit")
+    expected = (fitting.ntwodgaussian_lmfit(result.params)(x, y) - data).ravel()
+    if not np.allclose(result.residual, expected, rtol=0, atol=1e-12):
+        raise AssertionError(
+            f"the residual is off by {np.max(np.abs(result.residual - expected))}"
+        )
+
+
 def make_elongated_model(amp=1, theta=25, prefix="c0_", xo=20, yo=20):
     """Make a model of one elongated component for which everything is fit"""
     model = lmfit.Parameters()

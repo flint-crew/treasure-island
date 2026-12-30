@@ -1389,9 +1389,11 @@ def do_lmfit(
             residual, params, kws={"x": mask[0], "y": mask[1], "B": B, "errs": errs}
         )
 
-    # Remake the residual so that it is once again (model - data)
+    # The fit made the residual into what it is with B. Make it (model - data)
+    # again, from the model: undoing B needs its inverse, which takes as long
+    # as making B did
     if B is not None:
-        result.residual = result.residual.dot(inv(B))
+        result.residual = residual(result.params, mask[0], mask[1])
     return result, params
 
 
