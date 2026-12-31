@@ -92,6 +92,15 @@ MIN_IMPROVEMENT = 0.1
 # two sources of 20 sigma that are a beam apart are not told from one either
 MODEL_ERROR = 0.04
 
+# A component with the shape of the beam counts for this many parameters in
+# the score of a fit, where one whose shape is fitted counts for six: see
+# as_points. Three are fitted for it, its amplitude and its place. The half
+# more is a preference for one source over two where the pixels do not say
+# which it is. With 3, a faint source that is somewhat longer than the beam is
+# taken for two in 20 to 40% of islands. With 4, two faint sources that have a
+# maximum each are taken for one in 15 to 35%
+POINT_PARAMETERS = 3.5
+
 
 @dataclass(frozen=True, eq=False)
 class Island:
@@ -1699,7 +1708,7 @@ def parameter_cost(pixels: int, pixbeam: Beam) -> float:
 def model_score(
     residual: NDArray[np.floating],
     noise: float,
-    free: int,
+    free: float,
     pixbeam: Beam,
     flux: NDArray[np.floating] | None = None,
 ) -> float:
@@ -1715,8 +1724,10 @@ def model_score(
     noise : float
       The noise of the island.
 
-    free : int
-      The number of parameters that were fitted.
+    free : float
+      The number of parameters that the fit is charged for: those that were
+      fitted, but for a fit of sources with the shape of the beam, see
+      :class:`Candidate`.
 
     pixbeam : :class:`AegeanTools.wcs_helpers.Beam`
       The beam in pixels.
@@ -1840,6 +1851,119 @@ Conversion = Callable[
 ]
 
 
+def free_parameters(params: lmfit.Parameters) -> int:
+    """The number of parameters of a model that are fitted"""
+    return len([1 for name in params.keys() if params[name].vary])
+
+
+def as_points(params: lmfit.Parameters, pixbeam: Beam) -> lmfit.Parameters | None:
+    """
+    The model of a guess with each of its components as a source with the
+    shape of the beam: the amplitude and the place of a component are fitted,
+    and its shape is not.
+
+    Parameters
+    ----------
+    params : :class:`lmfit.Parameters`
+      The guess, which is not changed.
+
+    pixbeam : :class:`AegeanTools.wcs_helpers.Beam`
+      The beam in pixels.
+
+    Returns
+    -------
+    points : :class:`lmfit.Parameters` or None
+      The model, in which the components are flagged FIXED2PSF. None if no
+      component of the guess has a shape that is fitted, as the guess is
+      then this model already.
+
+    Notes
+    -----
+    Most sources have the shape of the beam, and a model of the island should
+    not have to pay for the shape of each of them. A component has six
+    parameters, three of which are its shape. Two sources of 8 sigma that are
+    1.2 beams apart have a maximum each, and one component with a shape can
+    be 2.3 beams long and lie over both of them: it leaves less than the
+    noise. That is six parameters, where two components are twelve, so by
+    the count of the parameters it is always the one component that is kept,
+    and the two sources are lost. As points the two are six parameters as
+    well, and the pixels decide.
+    """
+    points = copy.deepcopy(params)
+    changed = False
+    for number in range(int(params["components"].value)):
+        prefix = f"c{number}_"
+        if not points[prefix + "sx"].vary:
+            continue
+        points[prefix + "sx"].set(value=pixbeam.a * FWHM2CC, vary=False)
+        points[prefix + "sy"].set(value=pixbeam.b * FWHM2CC, vary=False)
+        points[prefix + "theta"].set(value=pixbeam.pa, vary=False)
+        flag = int(points[prefix + "flags"].value) | flags.FIXED2PSF
+        points[prefix + "flags"].set(value=flag)
+        changed = True
+    return points if changed else None
+
+
+@dataclass(frozen=True, eq=False)
+class Candidate:
+    """A model of an island that is fitted, for the choice between its guesses"""
+
+    # which of the guesses of the island it is a model of
+    guess: int
+    # what is fitted: the guess, or the guess with its components as points
+    params: lmfit.Parameters
+    # whether it is the guess as points: see as_points
+    points: bool
+    # The number of parameters that its score counts. That is the number that
+    # is fitted, but POINT_PARAMETERS for each component that was made a point
+    counted: float
+
+
+def island_candidates(
+    guesses: Sequence[lmfit.Parameters], pixbeam: Beam
+) -> list[Candidate]:
+    """
+    The models to fit for the guesses of an island, in the order to fit them.
+
+    Each guess is one. If there are more guesses than one, each is another as
+    well, with its components as points: see :func:`as_points`. One guess is
+    fitted as it is, as there is nothing to choose.
+
+    The models with the fewest counted parameters are first, and of those the
+    ones with the fewest components, in the order of the guesses.
+    """
+    candidates = [
+        Candidate(
+            guess=number,
+            params=params,
+            points=False,
+            counted=float(free_parameters(params)),
+        )
+        for number, params in enumerate(guesses)
+    ]
+    if len(guesses) > 1:
+        for number, params in enumerate(guesses):
+            points = as_points(params, pixbeam)
+            if points is None:
+                continue
+            made = sum(
+                1
+                for component in range(int(params["components"].value))
+                if params[f"c{component}_sx"].vary
+            )
+            counted = free_parameters(points) + (POINT_PARAMETERS - 3) * made
+            candidates.append(
+                Candidate(guess=number, params=points, points=True, counted=counted)
+            )
+    return sorted(
+        candidates,
+        key=lambda candidate: (
+            candidate.counted,
+            candidate.params["components"].value,
+        ),
+    )
+
+
 def fit_island(
     island: Island,
     options: FitOptions,
@@ -1885,10 +2009,20 @@ def fit_island(
     kept: a fit of more components has to be better by more than its
     parameters cost.
 
-    The guesses are fitted in the order of their free parameters, the fewest
-    first. A guess is not fitted if its parameters alone cost as much as the
-    score of the best fit so far, as its fit could not be better than that
-    one. That leaves one fit for most islands of a single faint source.
+    If there are more guesses than one, each is also fitted with its
+    components as sources with the shape of the beam, which count for
+    POINT_PARAMETERS each where a component counts for six: see
+    :func:`island_candidates`. Two sources then cost about as much as one
+    component with a shape, and faint ones are not lost to it. If such a fit
+    has the least score, its guess is the one that is kept, and what is
+    measured is the fit of that guess with the shapes of its components, as
+    for any other island.
+
+    The models are fitted in the order of the parameters that they count,
+    the fewest first. One is not fitted if its parameters alone cost as much
+    as the score of the best fit so far, as its fit could not be better than
+    that one. An island with one guess, as most islands of a single source
+    have, is fitted once.
     """
     idata, rms, pixbeam = island.data, island.rms, island.pixbeam
 
@@ -1909,9 +2043,6 @@ def fit_island(
     logger.debug(f"Rms is {np.shape(rms)}")
     logger.debug(f"Isle is {np.shape(idata)}")
     logger.debug(f" of which {sum(np.isnan(idata).ravel() * 1)} are masked")
-
-    def free_parameters(params: lmfit.Parameters) -> int:
-        return len([1 for name in params.keys() if params[name].vary])
 
     # Check that there is enough data to do the fit
     non_blank_pix = int(np.count_nonzero(np.isfinite(idata)))
@@ -1936,46 +2067,63 @@ def fit_island(
     # made once, for the fits of every guess
     weights = pixel_weights(idata, pixbeam) if options.docov else None
 
+    def fitted(params: lmfit.Parameters) -> PixelFit:
+        # Model is the fitted parameters, with their uncertainties
+        return fit_pixels(
+            idata,
+            params,
+            pixbeam=pixbeam,
+            noise=errs,
+            docov=options.docov,
+            weights=weights,
+        )
+
     best: PixelFit | None = None
     best_score = np.inf
+    chosen: Candidate | None = None
     failure: AegeanNaNModelError | None = None
-    # sorted keeps the order of the guesses that have as many free parameters
-    for params in sorted(fittable, key=free_parameters):
-        free_vars = free_parameters(params)
+    # the fit of each guess that was fitted with its shapes, by its number
+    with_shapes: dict[int, PixelFit] = {}
+    for candidate in island_candidates(fittable, pixbeam):
         # no residual is less than zero, so this fit could not be the better
-        if free_vars * cost >= best_score - MIN_IMPROVEMENT:
-            logger.debug(f"A guess of {free_vars} parameters is not fitted")
+        if candidate.counted * cost >= best_score - MIN_IMPROVEMENT:
+            logger.debug(f"A model of {candidate.counted} parameters is not fitted")
             continue
         logger.debug("Initial params")
-        logger.debug(params.pretty_repr(oneline=False))
+        logger.debug(candidate.params.pretty_repr(oneline=False))
         try:
-            # Model is the fitted parameters, with their uncertainties
-            fit = fit_pixels(
-                idata,
-                params,
-                pixbeam=pixbeam,
-                noise=errs,
-                docov=options.docov,
-                weights=weights,
-            )
+            fit = fitted(candidate.params)
         except AegeanNaNModelError as error:
             failure = error
             continue
+        if not candidate.points:
+            with_shapes[candidate.guess] = fit
         score = model_score(
             fit.result.residual,
             errs,
-            free_vars,
+            candidate.counted,
             pixbeam,
             flux=idata[np.isfinite(idata)],
         )
-        logger.debug(f"A fit of {free_vars} parameters has a score of {score}")
+        logger.debug(f"A fit of {candidate.counted} parameters has a score of {score}")
         if best is None or score < best_score - MIN_IMPROVEMENT:
-            best, best_score = fit, score
+            best, best_score, chosen = fit, score, candidate
 
-    if best is None:
+    if best is None or chosen is None:
         # every guess gave a model that is not finite
         assert failure is not None
         raise failure
+
+    if chosen.points:
+        # The points say how many sources there are, and where. What is
+        # measured is the fit of their guess with its shapes
+        if chosen.guess not in with_shapes:
+            try:
+                with_shapes[chosen.guess] = fitted(fittable[chosen.guess])
+            except AegeanNaNModelError:
+                # then the points are the measurement, flagged FIXED2PSF
+                logger.debug("The guess of the points has no fit with its shapes")
+        best = with_shapes.get(chosen.guess, best)
 
     result, model = best.result, best.model
     is_flag = 0
