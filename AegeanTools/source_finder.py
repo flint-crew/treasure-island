@@ -219,7 +219,7 @@ class SourceFinder:
     initialisers : tuple of str
         The ways to guess the components of an island, as names of
         :data:`AegeanTools._island_fit.INITIALISERS`. Each guess is fitted and
-        the best fit is kept.
+        the best fit is kept. It is "peaks" alone unless others are asked for.
 
     sources : [ComponentSource|IslandSource|SimpleSource]
       List of sources that have been found/measured.
@@ -238,6 +238,15 @@ class SourceFinder:
         if self.image is None:
             raise AegeanError("No image has been loaded")
         return self.image
+
+    def _replaced(self, name: str) -> bool:
+        """
+        Whether a step of the fit is not the method that SourceFinder has: a
+        subclass has its own, or another was put in its place, on the class
+        or on this finder.
+        """
+        method = getattr(self, name)
+        return getattr(method, "__func__", method) is not _STEPS[name]
 
     # What the image holds, as it could be read from here before
     @property
@@ -564,19 +573,17 @@ class SourceFinder:
         sources : list
           The sources that were fit.
         """
-        # The conversion to sources is a method, which a subclass can replace,
-        # so it is the one that is used. So is the initial guess, if a subclass
-        # has replaced it: it is then the only guess of an island. If not, the
+        # The conversion to sources is a method, which can be replaced, so it
+        # is the one that is used. So is the initial guess, if it has been
+        # replaced: it is then the only guess of an island. If not, the
         # guesses are those of the initialisers
-        overridden = (
-            type(self).estimate_lmfit_parinfo is not SourceFinder.estimate_lmfit_parinfo
-        )
+        replaced = self._replaced("estimate_lmfit_parinfo")
         return _finding.fit_island_data(
             self._loaded(),
             island_data,
             docov=self.docov,
             dobias=self.dobias,
-            estimate=self.estimate_lmfit_parinfo if overridden else None,
+            estimate=self.estimate_lmfit_parinfo if replaced else None,
             to_components=self.result_to_components,
             initialisers=self.initialisers,
         )
@@ -681,19 +688,22 @@ class SourceFinder:
             made here: without one, the islands are fitted in this process,
             one after the other. The sources are the same ones, and their
             measurements can differ in the last digits. The islands are fitted
-            here as well if a subclass overrides estimate_lmfit_parinfo or
-            result_to_components, which cannot be given to an executor.
+            here as well if estimate_lmfit_parinfo or result_to_components
+            is replaced, by a subclass or on the finder, as such a method
+            cannot be given to an executor.
 
         initialisers : list of str
             The ways to guess the components of an island, of "peaks",
-            "prominent" and "mixture": all three if not given. Each gives
-            one or more guesses of the model of an island. Every guess is
-            fitted, and the fit that is best for the number of its parameters
-            is the one that is kept: see
-            :func:`AegeanTools._island_fit.fit_island`. With "peaks" alone an
-            island has one guess, a component at each of its local maxima,
-            which is what Aegean always did. They are not used if a subclass
-            overrides estimate_lmfit_parinfo, which is then the only guess.
+            "prominent" and "mixture". If not given it is "peaks" alone: an
+            island then has one guess, a component at each of its local
+            maxima, which is what Aegean always did. With more than one,
+            each gives one or more guesses of the model of an island. Every
+            guess is fitted, and the fit that is best for the number of its
+            parameters is the one that is kept: see
+            :func:`AegeanTools._island_fit.fit_island`. An island that the
+            named ones have no guess for gets that of the peaks. They are
+            not used if estimate_lmfit_parinfo is replaced, by a subclass or
+            on the finder, which is then the only guess.
 
         Returns
         -------
@@ -760,12 +770,12 @@ class SourceFinder:
             doislandflux=doislandflux,
         )
 
-        # An executor fits with the functions of _island_fit. A subclass can
-        # replace the two methods that are the steps of the fit, and those
-        # cannot be given to another process
+        # An executor fits with the functions of _island_fit. The two methods
+        # that are the steps of the fit can be replaced, and those cannot be
+        # given to another process
         if executor is not None and (
-            type(self).estimate_lmfit_parinfo is not SourceFinder.estimate_lmfit_parinfo
-            or type(self).result_to_components is not SourceFinder.result_to_components
+            self._replaced("estimate_lmfit_parinfo")
+            or self._replaced("result_to_components")
         ):
             logger.warning(
                 "estimate_lmfit_parinfo or result_to_components is overridden, "
@@ -949,6 +959,13 @@ class SourceFinder:
 
 
 # Helpers
+# The steps of the fit as SourceFinder has them, to tell if one was replaced
+_STEPS = {
+    "estimate_lmfit_parinfo": SourceFinder.estimate_lmfit_parinfo,
+    "result_to_components": SourceFinder.result_to_components,
+}
+
+
 def fix_shape(source: ComponentSource) -> None:
     """
     Ensure that a>=b for a given source object.

@@ -50,6 +50,19 @@ def check_projection(
     return
 
 
+def initialisers(text: str) -> tuple[str, ...]:
+    """
+    The names of the initialisers in a list that is separated by commas, as
+    --initialisers takes it. A name that is not known is an error of the
+    command line.
+    """
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    try:
+        return _island_fit.initialiser_names(names)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def main() -> int:
     """
     The Aegean source finding program.
@@ -220,9 +233,9 @@ def main() -> int:
         dest="max_summits",
         type=float,
         default=None,
-        help="If more than *maxsummits* summits are detected "
-        "in an island, no fitting is done, "
-        "only estimation. [default: no limit]",
+        help="Fit no more than *maxsummits* components of an island, the "
+        "brightest first. The others are listed with the shape of the beam "
+        "and flagged as not fitted. [default: no limit]",
     )
     group4.add_argument(
         "--seedclip",
@@ -279,13 +292,16 @@ def main() -> int:
     group4.add_argument(
         "--initialisers",
         dest="initialisers",
-        nargs="+",
-        choices=sorted(_island_fit.INITIALISERS),
+        type=initialisers,
         default=None,
-        help="The ways to guess the components of an island. Each guess is "
-        "fitted, and the best fit is kept. 'peaks' alone is a component at "
-        "each local maximum, as before there were others. [default: "
-        + " ".join(_island_fit.DEFAULT_INITIALISERS)
+        metavar="NAMES",
+        help="The ways to guess the components of an island, as a list "
+        "separated by commas, of: "
+        + ", ".join(_island_fit.INITIALISERS)
+        + ". 'peaks' is a component at each local maximum. With more than "
+        "one, each guess is fitted and the best fit is kept: "
+        "'--initialisers peaks,prominent,mixture' for all of them. [default: "
+        + ",".join(_island_fit.DEFAULT_INITIALISERS)
         + "]",
     )
 

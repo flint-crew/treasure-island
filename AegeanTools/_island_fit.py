@@ -60,9 +60,12 @@ NOISE_CORRELATION = 1 / np.sqrt(2)
 NOISE_FLOOR = 1e-3
 
 
-# The ways to guess the components of an island, by name and in the order that
-# they are tried: see INITIALISERS, which has the function of each
-DEFAULT_INITIALISERS = ("peaks", "prominent", "mixture")
+# The ways to guess the components of an island that are used if none are
+# named: see INITIALISERS, which has the function of each. The peaks alone are
+# the one guess that an island always had. The others are for the user to ask
+# for, as the choice between their fits is not yet good enough to be made for
+# every image: see fit_island
+DEFAULT_INITIALISERS = ("peaks",)
 
 # A local maximum is prominent if it stands this far above the saddle that
 # joins it to a higher maximum, in units of the noise
@@ -139,7 +142,8 @@ class FitOptions:
     initialisers: tuple[str, ...] = DEFAULT_INITIALISERS
 
     def __post_init__(self) -> None:
-        initialiser_names(self.initialisers)
+        # one name, or a list of them, is the tuple of names from here on
+        object.__setattr__(self, "initialisers", initialiser_names(self.initialisers))
 
 
 @dataclass(frozen=True, eq=False)
@@ -1169,7 +1173,8 @@ def guess_peaks(
 ) -> list[lmfit.Parameters]:
     """
     A component at every local maximum of the island: :func:`guess_island`.
-    This was the only guess before there were several.
+    This was the only guess before there were several, and it is the one that
+    is used if no initialisers are named.
     """
     params = guess_island(island, options, wcshelper)
     return [] if params is None else [params]
@@ -1294,8 +1299,31 @@ def guess_prominent(
     return [] if params is None else [params]
 
 
+def gaussian_axes(sx: float, sy: float, theta: float) -> NDArray[np.float64]:
+    """
+    The two axes of a gaussian as the columns of a matrix, each one sigma
+    long: the major axis, which is along (cos theta, sin theta), and the minor
+    axis. The matrix times its transpose is the covariance of the gaussian.
+    """
+    angle = math.radians(theta)
+    cos, sin = math.cos(angle), math.sin(angle)
+    return np.array([[cos, -sin], [sin, cos]]) * np.array([sx, sy])
+
+
+def beam_axes(pixbeam: Beam) -> NDArray[np.float64]:
+    """
+    :func:`gaussian_axes` of the beam, in pixels. This matrix takes a place in
+    units of the beam, in which the beam is a circle with a sigma of 1, to
+    that place in pixels, and its inverse takes it back. What is said of a
+    source in units of the beam, such as that it is no wider than the beam or
+    that two of them are half a beam apart, is so along every direction,
+    whatever the shape of the beam is.
+    """
+    return gaussian_axes(pixbeam.a * FWHM2CC, pixbeam.b * FWHM2CC, pixbeam.pa)
+
+
 def mixture(
-    weights: NDArray[np.floating], k: int, sigma: float, steps: int = 50
+    weights: NDArray[np.floating], k: int, pixbeam: Beam, steps: int = 50
 ) -> list[tuple[float, float, float, float, float, float]] | None:
     """
     The k gaussians that together are most like the flux of an island, where
@@ -1309,9 +1337,9 @@ def mixture(
     k : int
       The number of gaussians.
 
-    sigma : float
-      The sigma of the beam in pixels. The gaussians start with it, and none
-      has an axis of less than MIXTURE_FLOOR of it.
+    pixbeam : :class:`AegeanTools.wcs_helpers.Beam`
+      The beam in pixels. The gaussians start with its shape, and none is
+      narrower than MIXTURE_FLOOR of it along any direction.
 
     steps : int
       The most steps of expectation maximisation.
@@ -1337,6 +1365,11 @@ def mixture(
     source with the shape of the beam is taken away there, which is where a
     faint source next to a bright one is.
 
+    The steps are made in units of the beam: see :func:`beam_axes`. There the
+    beam is a circle, so that the least width of a gaussian, the shape that
+    it starts with and the source that is taken away are those of the beam
+    along every direction, also for a beam that is not round.
+
     This counts the flux of the pixels, where the search for maxima compares
     neighbours, so that it does not follow the noise from pixel to pixel, and
     it can find a component that has no maximum of its own. It does not say
@@ -1349,8 +1382,10 @@ def mixture(
     total = w.sum()
     if len(w) < 2 or not total > 0:
         return None
-    points = np.stack([xs, ys], axis=1).astype(np.float64)
-    floor = (MIXTURE_FLOOR * sigma) ** 2
+    # the places of the pixels in units of the beam, where its sigma is 1
+    axes = beam_axes(pixbeam)
+    points = np.stack([xs, ys], axis=1).astype(np.float64) @ np.linalg.inv(axes).T
+    floor = MIXTURE_FLOOR**2
 
     def moments(
         share: NDArray[np.float64],
@@ -1389,7 +1424,8 @@ def mixture(
                     return None
                 fractions[j] = share.sum() / total
                 mean, covariances[j] = moments(share)
-                moved = max(moved, float(np.abs(mean - means[j]).max()))
+                # in pixels
+                moved = max(moved, float(np.abs(axes @ (mean - means[j])).max()))
                 means[j] = mean
             if moved < 1e-3:
                 break
@@ -1407,7 +1443,7 @@ def mixture(
         starts: list[Gaussians] = [
             (
                 [mean + step * spread * major for step in np.linspace(-1, 1, k)],
-                [np.eye(2) * sigma**2 for _ in range(k)],
+                [np.eye(2) for _ in range(k)],
                 [1.0 / k] * k,
             )
         ]
@@ -1423,12 +1459,12 @@ def mixture(
             places.append(points[top].copy())
             heights.append(float(left[top]))
             apart = np.square(points - points[top]).sum(axis=1)
-            left = np.clip(left - left[top] * np.exp(-0.5 * apart / sigma**2), 0, None)
+            left = np.clip(left - left[top] * np.exp(-0.5 * apart), 0, None)
         if len(places) == k:
             starts.append(
                 (
                     places,
-                    [np.eye(2) * sigma**2 for _ in range(k)],
+                    [np.eye(2) for _ in range(k)],
                     [height / sum(heights) for height in heights],
                 )
             )
@@ -1439,12 +1475,14 @@ def mixture(
 
     components = []
     for mean, covariance, fraction in zip(means, covariances, fractions):
-        values, vectors = np.linalg.eigh(covariance)
+        # back to pixels
+        xo, yo = axes @ mean
+        values, vectors = np.linalg.eigh(axes @ covariance @ axes.T)
         sx, sy = math.sqrt(values[1]), math.sqrt(values[0])
         # the major axis is along (cos theta, sin theta)
         theta = math.degrees(math.atan2(vectors[1, 1], vectors[0, 1]))
         amp = fraction * total / (2 * math.pi * sx * sy)
-        components.append((amp, float(mean[0]), float(mean[1]), sx, sy, theta))
+        components.append((amp, float(xo), float(yo), sx, sy, theta))
     if not np.all(np.isfinite(components)):
         return None
     return sorted(components, key=lambda component: -component[0])
@@ -1475,6 +1513,11 @@ def guess_mixture(
     make up a source with the shape of the beam are 0.45 of its FWHM apart at
     most. The components of a blend that can be told from one source are
     further apart than that.
+
+    An island that is no wider than the beam along any direction is one source
+    with its shape, and gets the guess of one component only. Both this and
+    how far apart two components are is measured in units of the beam, see
+    :func:`beam_axes`, so that it is the same for a beam that is not round.
     """
     data, rms = island.data, island.rms
     finite = np.isfinite(data)
@@ -1488,11 +1531,12 @@ def guess_mixture(
         return []
     sign = island_sign(data)
     weights = np.where(finite, sign * data, 0.0).clip(min=0)
-    sigma = math.sqrt(island.pixbeam.a * island.pixbeam.b) * FWHM2CC
+    # from pixels to units of the beam, where its sigma is 1
+    to_beams = np.linalg.inv(beam_axes(island.pixbeam))
     # two gaussians with a variance of floor**2 each, d apart, have a variance
     # of floor**2 + (d / 2)**2 along the line between them, which is 1 for
     # the beam
-    closest = 2 * math.sqrt(1 - MIXTURE_FLOOR**2) * sigma
+    closest = 2 * math.sqrt(1 - MIXTURE_FLOOR**2)
     single = False
 
     guesses = []
@@ -1502,17 +1546,19 @@ def guess_mixture(
         # a component has six parameters
         if 6 * k > pixels:
             break
-        components = mixture(weights, k, sigma)
+        components = mixture(weights, k, island.pixbeam)
         if components is None:
             continue
-        # An island that is no longer than the beam is one source with its
-        # shape, whose halves would be too close: the mixtures of more
-        # components are not worth making. The island of such a source is
-        # in fact shorter than the beam, as it has only the pixels above
-        # the clip
-        if k == 1 and components[0][3] <= sigma:
-            single = True
-        places = np.array([component[1:3] for component in components])
+        # An island that is no wider than the beam along any direction is one
+        # source with its shape, whose halves would be too close: the
+        # mixtures of more components are not worth making. The island of
+        # such a source is in fact smaller than the beam, as it has only the
+        # pixels above the clip. The norm is the longest axis of the
+        # gaussian, in units of the beam
+        if k == 1:
+            widest = np.linalg.norm(to_beams @ gaussian_axes(*components[0][3:]), 2)
+            single = bool(widest <= 1)
+        places = np.array([component[1:3] for component in components]) @ to_beams.T
         apart = np.hypot(*(places[:, None, :] - places[None, :, :]).transpose(2, 0, 1))
         if k > 1 and apart[~np.eye(k, dtype=bool)].min() <= closest:
             continue
@@ -1606,6 +1652,12 @@ def island_guesses(
     """
     The guesses of every initialiser of the options, in their order, without
     those that start where an earlier guess does: see :func:`same_start`.
+
+    An island that none of them has a guess for gets the guess of the peaks.
+    The other initialisers have none for an island that the peaks say all
+    there is to say of, such as one of a few pixels, or one whose maxima are
+    all prominent. So every island that the peaks find a component in is
+    fitted, whichever initialisers are named.
     """
     guesses: list[lmfit.Parameters] = []
     for name in options.initialisers:
@@ -1614,6 +1666,12 @@ def island_guesses(
                 continue
             if not any(same_start(params, earlier) for earlier in guesses):
                 guesses.append(params)
+    if not guesses and "peaks" not in options.initialisers:
+        guesses = [
+            params
+            for params in guess_peaks(island, options, wcshelper)
+            if params["components"].value >= 1
+        ]
     return guesses
 
 
