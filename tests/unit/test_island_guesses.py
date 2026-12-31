@@ -17,11 +17,13 @@ from scipy.ndimage import gaussian_filter
 from AegeanTools import _island_fit as island_fit
 from AegeanTools.wcs_helpers import Beam
 
-# the FWHM of the beam in pixels, and its sigma
+# the FWHM of the beam in pixels, and the beam
 BEAM = 5.0
-SIGMA = BEAM * island_fit.FWHM2CC
-OPTIONS = island_fit.FitOptions(innerclip=5, outerclip=4)
-PEAKS = dataclasses.replace(OPTIONS, initialisers=("peaks",))
+ROUND = Beam(BEAM, BEAM, 0.0)
+# The peaks are the only guess of an island, unless more are asked for
+PEAKS = island_fit.FitOptions(innerclip=5, outerclip=4)
+# and most of these tests ask for every initialiser
+OPTIONS = dataclasses.replace(PEAKS, initialisers=tuple(island_fit.INITIALISERS))
 
 
 class Helper:
@@ -47,7 +49,7 @@ def gaussian(shape, row, col, peak, a, b=None, pa=0.0):
 def noise(shape, seed):
     """Noise with an rms of 1, which is correlated between pixels as the fit takes it to be"""
     image = np.random.default_rng(seed).normal(size=shape)
-    image = gaussian_filter(image, SIGMA / 2, mode="wrap")
+    image = gaussian_filter(image, BEAM * island_fit.FWHM2CC / 2, mode="wrap")
     return image / image.std()
 
 
@@ -289,7 +291,7 @@ def test_mixture_of_one_is_the_moments():
     shape = (81, 81)
     weights = gaussian(shape, 40.3, 37.6, 100.0, 12.0, 6.0, pa=30.0)
     weights[weights < 4] = 0
-    ((amp, xo, yo, sx, sy, theta),) = island_fit.mixture(weights, 1, SIGMA)
+    ((amp, xo, yo, sx, sy, theta),) = island_fit.mixture(weights, 1, ROUND)
     if np.hypot(xo - 40.3, yo - 37.6) > 0.05:
         raise AssertionError(f"a centroid of ({xo}, {yo})")
     if abs((theta - 30 + 90) % 180 - 90) > 1:
@@ -317,7 +319,7 @@ def test_mixture_of_two_finds_a_blend(apart, ratio, within):
     island, places = sources_of((0, -half, 100.0, 1), (0, half, 100.0 / ratio, 1))
     if np.count_nonzero(island.curvature == -1) != 1:
         raise AssertionError("the blend has more than one maximum")
-    found = island_fit.mixture(np.nan_to_num(island.data), 2, SIGMA)
+    found = island_fit.mixture(np.nan_to_num(island.data), 2, ROUND)
     if not near(np.array(found), places, within):
         raise AssertionError(f"components at {[c[1:3] for c in found]}: {places}")
     if not found[0][0] > found[1][0]:
@@ -325,8 +327,97 @@ def test_mixture_of_two_finds_a_blend(apart, ratio, within):
 
 
 def test_mixture_without_flux():
-    if island_fit.mixture(np.zeros((5, 5)), 2, SIGMA) is not None:
+    if island_fit.mixture(np.zeros((5, 5)), 2, ROUND) is not None:
         raise AssertionError("gaussians of an island without flux")
+
+
+def test_gaussian_axes():
+    """The axes of a gaussian of the model, one sigma long, and of the beam"""
+    sx, sy, theta = 4.0, 2.5, 35.0
+    x, y = np.indices((81, 81))
+    model = island_fit.elliptical_gaussian(x, y, 1.0, 40.0, 40.0, sx, sy, theta)
+    offsets = np.stack([x.ravel() - 40.0, y.ravel() - 40.0], axis=1)
+    covariance = (offsets * model.ravel()[:, None]).T @ offsets / model.sum()
+    axes = island_fit.gaussian_axes(sx, sy, theta)
+    if not np.allclose(axes @ axes.T, covariance, atol=1e-6):
+        raise AssertionError("not the covariance of the gaussian of the model")
+    if not np.allclose(np.hypot(*axes), (sx, sy)):
+        raise AssertionError("the axes are not one sigma long")
+    beam = Beam(8.0, 4.0, 25.0)
+    expected = island_fit.gaussian_axes(
+        8.0 * island_fit.FWHM2CC, 4.0 * island_fit.FWHM2CC, 25.0
+    )
+    if not np.array_equal(island_fit.beam_axes(beam), expected):
+        raise AssertionError("not the axes of the beam")
+
+
+# beams that are not round: the FWHM of each axis in pixels, and the angle
+LONG_BEAMS = [(6.0, 4.0, 0.0), (6.0, 4.0, 30.0), (7.0, 3.5, 120.0)]
+
+
+def island_of_a_long_beam(a, b, pa, *sources):
+    """
+    The island of some sources with the shape of a beam that is not round, each
+    (along the major axis, along the minor axis, peak) with the two offsets
+    from the middle of the image in units of that axis, and where they are
+    """
+    shape = (81, 81)
+    angle = np.radians(pa)
+    major = a * np.array([np.cos(angle), np.sin(angle)])
+    minor = b * np.array([-np.sin(angle), np.cos(angle)])
+    image = np.zeros(shape)
+    places = []
+    for along, across, peak in sources:
+        place = np.array([40.3, 39.8]) + along * major + across * minor
+        image += gaussian(shape, *place, peak, a, b, pa)
+        places.append(place)
+    island = island_at(image, *np.round(places[0]).astype(int))
+    island = dataclasses.replace(island, pixbeam=Beam(a, b, pa))
+    return island, np.array(places) - (island.xmin, island.ymin)
+
+
+@pytest.mark.parametrize("a, b, pa", LONG_BEAMS)
+def test_mixture_of_two_in_a_beam_that_is_not_round(a, b, pa):
+    """
+    Two equal sources that are 0.8 of the beam apart, along its minor axis and
+    along its major axis, are as far apart in units of the beam: both are found
+    """
+    for along, across in ((0.0, 0.4), (0.4, 0.0)):
+        island, places = island_of_a_long_beam(
+            a, b, pa, (-along, -across, 60.0), (along, across, 60.0)
+        )
+        if np.count_nonzero(island.curvature == -1) != 1:
+            raise AssertionError("the blend has more than one maximum")
+        found = island_fit.mixture(np.nan_to_num(island.data), 2, island.pixbeam)
+        apart = np.hypot(*(np.array(found)[:, None, 1:3] - places).transpose(2, 0, 1))
+        if not np.all(apart.min(axis=0) < 0.1 * b):
+            raise AssertionError(f"components at {[c[1:3] for c in found]}: {places}")
+        guesses = island_fit.guess_mixture(island, OPTIONS, Helper())
+        if [g["components"].value for g in guesses][:2] != [1, 2]:
+            raise AssertionError("no guess of two components for the blend")
+
+
+@pytest.mark.parametrize("a, b, pa", [(BEAM, BEAM, 0.0), *LONG_BEAMS])
+def test_guess_mixture_of_a_source_with_the_shape_of_the_beam(monkeypatch, a, b, pa):
+    """
+    It is no wider than the beam along any direction, so it gets one guess, and
+    the mixtures of more components are not made: they take ten times as long
+    """
+    made = []
+    mixture = island_fit.mixture
+
+    def counting(weights, k, pixbeam):
+        made.append(k)
+        return mixture(weights, k, pixbeam)
+
+    monkeypatch.setattr(island_fit, "mixture", counting)
+    island, places = island_of_a_long_beam(a, b, pa, (0.0, 0.0, 30.0))
+    guesses = island_fit.guess_mixture(island, OPTIONS, Helper())
+    if made != [1] or len(guesses) != 1:
+        raise AssertionError(f"mixtures of {made} components for one source")
+    xo, yo = components(guesses[0])[0, 1:3]
+    if np.hypot(xo - places[0, 0], yo - places[0, 1]) > 0.05:
+        raise AssertionError(f"a component at ({xo}, {yo}): {places}")
 
 
 def test_guess_mixture():
@@ -435,9 +526,44 @@ def test_island_guesses():
         raise AssertionError("the first guess is not that of the mixture")
 
 
+def test_island_guesses_of_an_island_that_the_initialisers_have_no_guess_for():
+    """It gets the guess of the peaks, so that no island is left out"""
+    # one maximum, which is the guess of the peaks: nothing for the prominent
+    point, _ = sources_of((0.3, -0.2, 50.0, 1))
+    # a few pixels, which is too small for the mixture
+    small, _ = sources_of((0, 0, 8.0, 1), beam=2.5)
+    for island, name, helper in (
+        (point, "prominent", Helper()),
+        (small, "mixture", Helper(2.5)),
+    ):
+        options = dataclasses.replace(OPTIONS, initialisers=(name,))
+        if island_fit.INITIALISERS[name](island, options, helper) != []:
+            raise AssertionError(f"{name} has a guess for the island")
+        (guess,) = island_fit.island_guesses(island, options, helper)
+        (peaks,) = island_fit.guess_peaks(island, options, helper)
+        if not np.array_equal(components(guess), components(peaks)):
+            raise AssertionError(f"not the guess of the peaks, with {name} alone")
+        model, _ = fitted(island, options)
+        if model["components"].value != 1:
+            raise AssertionError(f"the island is not fitted, with {name} alone")
+
+    # the peaks are not added to the guesses of an initialiser that has some
+    half = 0.5 * BEAM
+    blend, _ = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    options = dataclasses.replace(OPTIONS, initialisers=("mixture",))
+    guesses = island_fit.island_guesses(blend, options, Helper())
+    if any(g["c0_xo"].value == int(g["c0_xo"].value) for g in guesses):
+        raise AssertionError("the guess of the peaks, with the mixture alone")
+
+
 def test_initialiser_names():
+    # the one guess that an island always had, unless others are asked for
+    if island_fit.DEFAULT_INITIALISERS != ("peaks",):
+        raise AssertionError("the peaks are not the only default initialiser")
     if island_fit.initialiser_names(None) != island_fit.DEFAULT_INITIALISERS:
         raise AssertionError("not the default initialisers")
+    if PEAKS.initialisers != island_fit.DEFAULT_INITIALISERS:
+        raise AssertionError("the options do not have the default initialisers")
     if island_fit.initialiser_names(["mixture", "peaks"]) != ("mixture", "peaks"):
         raise AssertionError("not the initialisers that were given")
     if island_fit.initialiser_names("peaks") != ("peaks",):
@@ -446,9 +572,15 @@ def test_initialiser_names():
         with pytest.raises(ValueError, match="mixture"):
             island_fit.initialiser_names(names)
         with pytest.raises(ValueError):
-            island_fit.FitOptions(innerclip=5, outerclip=4, initialisers=tuple(names))
-    if set(island_fit.DEFAULT_INITIALISERS) != set(island_fit.INITIALISERS):
-        raise AssertionError("an initialiser that is not used unless it is asked for")
+            island_fit.FitOptions(innerclip=5, outerclip=4, initialisers=names)
+    # the options keep a name, or a list of names, as a tuple of them
+    for names, kept in (("mixture", ("mixture",)), (["peaks", "mixture"], None)):
+        options = island_fit.FitOptions(innerclip=5, outerclip=4, initialisers=names)
+        if options.initialisers != (kept or tuple(names)):
+            raise AssertionError(f"initialisers of {options.initialisers!r}")
+        island, _ = sources_of((0.3, -0.2, 50.0, 1))
+        if len(island_fit.island_guesses(island, options, Helper())) != 1:
+            raise AssertionError(f"no guess with the initialisers {names!r}")
 
 
 ##

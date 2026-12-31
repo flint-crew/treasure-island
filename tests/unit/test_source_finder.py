@@ -663,14 +663,19 @@ def test_find_sources_with_initialisers(tmp_path):
         )
         return sfinder, [s for s in found if s.peak_flux > 10]
 
-    sfinder, sources = blends(initialisers=["peaks"])
+    # the peaks are the only guess of an island, unless others are asked for
+    sfinder, sources = blends()
     if sfinder.initialisers != ("peaks",) or len(sources) != 9:
         raise AssertionError(f"{len(sources)} sources at the peaks of 9 blends")
-    sfinder, sources = blends()
+    sfinder, sources = blends(initialisers=["peaks", "prominent", "mixture"])
     if len(sources) != 18:
         raise AssertionError(f"{len(sources)} sources in 9 blends of two")
     if sfinder.initialisers != ("peaks", "prominent", "mixture"):
-        raise AssertionError("not every initialiser, when none is asked for")
+        raise AssertionError("not the initialisers that were asked for")
+    # the mixture alone finds them too, and one name need not be in a list
+    sfinder, sources = blends(initialisers="mixture")
+    if sfinder.initialisers != ("mixture",) or len(sources) != 18:
+        raise AssertionError(f"{len(sources)} sources with the mixture alone")
 
     # a name that is not known is refused before the image is loaded
     sfinder = sf.SourceFinder()

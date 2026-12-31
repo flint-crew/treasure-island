@@ -63,6 +63,7 @@ AegeanTools.CLI.aegean.check_projection (filename, options, log=)
 AegeanTools.CLI.aegean.check_table_formats [from AegeanTools.catalogs]
 AegeanTools.CLI.aegean.get_aux_files [from AegeanTools.source_finder]
 AegeanTools.CLI.aegean.header [constant]
+AegeanTools.CLI.aegean.initialisers (text)
 AegeanTools.CLI.aegean.main ()
 AegeanTools.CLI.aegean.save_catalog [from AegeanTools.catalogs]
 AegeanTools.CLI.aegean.show_formats [from AegeanTools.catalogs]

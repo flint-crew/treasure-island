@@ -49,28 +49,28 @@ metric value
 "blind/beam noise/default/measured_pa" 144.0
 "blind/beam noise/default/bias_pa" -0.0455
 "blind/beam noise/default/ratio_pa" 1.1631
-"blind/white noise/nocov/sources" 144.0
-"blind/white noise/nocov/measured_ra" 144.0
-"blind/white noise/nocov/bias_ra" -0.0323
-"blind/white noise/nocov/ratio_ra" 1.0006
-"blind/white noise/nocov/measured_dec" 144.0
-"blind/white noise/nocov/bias_dec" 0.1084
-"blind/white noise/nocov/ratio_dec" 1.0577
-"blind/white noise/nocov/measured_peak_flux" 144.0
-"blind/white noise/nocov/bias_peak_flux" -0.5204
-"blind/white noise/nocov/ratio_peak_flux" 0.9799
-"blind/white noise/nocov/measured_int_flux" 144.0
-"blind/white noise/nocov/bias_int_flux" 0.8613
-"blind/white noise/nocov/ratio_int_flux" 0.9933
-"blind/white noise/nocov/measured_a" 144.0
-"blind/white noise/nocov/bias_a" 0.7738
-"blind/white noise/nocov/ratio_a" 1.1093
-"blind/white noise/nocov/measured_b" 144.0
-"blind/white noise/nocov/bias_b" 0.5677
-"blind/white noise/nocov/ratio_b" 0.9376
-"blind/white noise/nocov/measured_pa" 144.0
-"blind/white noise/nocov/bias_pa" -0.0122
-"blind/white noise/nocov/ratio_pa" 0.8719
+"blind/white noise/nocov/sources" 140.0
+"blind/white noise/nocov/measured_ra" 140.0
+"blind/white noise/nocov/bias_ra" -0.0189
+"blind/white noise/nocov/ratio_ra" 0.9959
+"blind/white noise/nocov/measured_dec" 140.0
+"blind/white noise/nocov/bias_dec" 0.118
+"blind/white noise/nocov/ratio_dec" 1.0455
+"blind/white noise/nocov/measured_peak_flux" 140.0
+"blind/white noise/nocov/bias_peak_flux" -0.5457
+"blind/white noise/nocov/ratio_peak_flux" 0.9711
+"blind/white noise/nocov/measured_int_flux" 140.0
+"blind/white noise/nocov/bias_int_flux" 0.854
+"blind/white noise/nocov/ratio_int_flux" 1.0002
+"blind/white noise/nocov/measured_a" 140.0
+"blind/white noise/nocov/bias_a" 0.7829
+"blind/white noise/nocov/ratio_a" 1.1188
+"blind/white noise/nocov/measured_b" 140.0
+"blind/white noise/nocov/bias_b" 0.5753
+"blind/white noise/nocov/ratio_b" 0.9457
+"blind/white noise/nocov/measured_pa" 140.0
+"blind/white noise/nocov/bias_pa" -0.0194
+"blind/white noise/nocov/ratio_pa" 0.8784
 "noise only/false_detections" 4.0
 "points/snr 6/found" 134.0
 "points/snr 6/other_detections" 0.0
@@ -130,11 +130,11 @@ metric value
 "pairs/snr 20/0.6 beams/one_component" 100.0
 "pairs/snr 20/0.6 beams/two_components" 0.0
 "pairs/snr 20/0.6 beams/other" 0.0
-"pairs/snr 20/0.8 beams/one_component" 100.0
-"pairs/snr 20/0.8 beams/two_components" 0.0
+"pairs/snr 20/0.8 beams/one_component" 99.0
+"pairs/snr 20/0.8 beams/two_components" 1.0
 "pairs/snr 20/0.8 beams/other" 0.0
-"pairs/snr 20/1.0 beams/one_component" 10.0
-"pairs/snr 20/1.0 beams/two_components" 90.0
+"pairs/snr 20/1.0 beams/one_component" 4.0
+"pairs/snr 20/1.0 beams/two_components" 96.0
 "pairs/snr 20/1.0 beams/other" 0.0
 "pairs/snr 20/1.2 beams/one_component" 0.0
 "pairs/snr 20/1.2 beams/two_components" 100.0
@@ -151,8 +151,8 @@ metric value
 "pairs/snr 60/0.6 beams/one_component" 100.0
 "pairs/snr 60/0.6 beams/two_components" 0.0
 "pairs/snr 60/0.6 beams/other" 0.0
-"pairs/snr 60/0.8 beams/one_component" 0.0
-"pairs/snr 60/0.8 beams/two_components" 100.0
+"pairs/snr 60/0.8 beams/one_component" 100.0
+"pairs/snr 60/0.8 beams/two_components" 0.0
 "pairs/snr 60/0.8 beams/other" 0.0
 "pairs/snr 60/1.0 beams/one_component" 0.0
 "pairs/snr 60/1.0 beams/two_components" 100.0

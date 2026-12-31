@@ -43,7 +43,8 @@ ALL_FLAGS = (
     | flags.WCSERR
     | flags.PRIORIZED
 )
-BLIND = ["real", "peaks", "psf", "pairs"]
+BLIND = ["real", "initialisers", "psf", "pairs"]
+EVERY_INITIALISER = ("peaks", "prominent", "mixture")
 PRIORIZED = ["priorized 1", "priorized 2", "priorized 3"]
 
 
@@ -57,16 +58,16 @@ def catalogue(name):
     aux = dict(
         rmsin=FILES + "1904-66_SIN_rms.fits", bkgin=FILES + "1904-66_SIN_bkg.fits"
     )
-    if name in ("real", "peaks"):
-        # a real image, with its islands and the negative sources. With the
-        # peaks as the only guess of an island more of them are not fitted
+    if name in ("real", "initialisers"):
+        # a real image, with its islands and the negative sources: with the
+        # peaks as the only guess of an island, and with every initialiser
         sources = sf.SourceFinder().find_sources_in_image(
             real,
             doislandflux=True,
             nonegative=False,
             cores=1,
             progress=False,
-            initialisers=("peaks",) if name == "peaks" else None,
+            initialisers=EVERY_INITIALISER if name == "initialisers" else None,
             **aux,
         )
     elif name == "psf":
@@ -170,10 +171,9 @@ def test_unknown_uncertainties_are_flagged():
     An uncertainty of -1 means that it is not known, and the flags say why. The
     uncertainties that a priorized fit does not make are those of the input
     catalogue, so this is only true of a blind catalogue. The real image has
-    sources that were not fitted, and others whose shape was not: most of them
-    when the peaks are the only guess of an island.
+    sources that were not fitted, and others whose shape was not.
     """
-    components = catalogue("real")[0] + catalogue("peaks")[0]
+    components, _ = catalogue("real")
     unfitted = flags.NOTFIT | flags.FITERR
     if sum(1 for s in components if s.flags & unfitted) < 5:
         raise AssertionError(

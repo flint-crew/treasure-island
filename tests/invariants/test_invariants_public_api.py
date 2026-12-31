@@ -212,7 +212,7 @@ class Recording(concurrent.futures.ThreadPoolExecutor):
         return super().submit(*args, **kwargs)
 
 
-def test_methods_of_the_source_finder_are_steps_of_the_fit():
+def test_methods_of_the_source_finder_are_steps_of_the_fit(monkeypatch):
     """
     estimate_lmfit_parinfo and result_to_components are public methods, and a
     subclass that overrides them changes the fit: the names and the arguments
@@ -280,6 +280,49 @@ def test_methods_of_the_source_finder_are_steps_of_the_fit():
         sources = NoGuess().find_sources_in_image(sim.filename, cores=1, **options)
         if len(sources) != 0:
             raise AssertionError(f"{len(sources)} sources without an initial guess")
+
+        # A method that is put in the place of one, on a finder or on the
+        # class, is a step of the fit as that of a subclass is
+        def counting(*args, **kwargs):
+            calls["replacement"] += 1
+            return estimate(*args, **kwargs)
+
+        finder = sf.SourceFinder()
+        estimate = finder.estimate_lmfit_parinfo
+        finder.estimate_lmfit_parinfo = counting
+        calls.clear()
+        with Recording() as executor:
+            found = finder.find_sources_in_image(
+                sim.filename, cores=1, executor=executor, **options
+            )
+        if len(found) != 4 or executor.batches != 0 or calls != {"replacement": 4}:
+            raise AssertionError(
+                f"a method on the finder: {len(found)} sources, {dict(calls)}, "
+                f"{executor.batches} batches of the executor"
+            )
+
+        def method(self, *args, **kwargs):
+            calls["replacement"] += 1
+            return original(self, *args, **kwargs)
+
+        original = sf.SourceFinder.estimate_lmfit_parinfo
+        calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(sf.SourceFinder, "estimate_lmfit_parinfo", method)
+            found = sf.SourceFinder().find_sources_in_image(
+                sim.filename, cores=1, **options
+            )
+        if len(found) != 4 or calls != {"replacement": 4}:
+            raise AssertionError(
+                f"a method on the class: {len(found)} sources, {dict(calls)}"
+            )
+        # and with the method of SourceFinder back, the guess is its own again
+        calls.clear()
+        found = sf.SourceFinder().find_sources_in_image(
+            sim.filename, cores=1, **options
+        )
+        if len(found) != 4 or calls:
+            raise AssertionError(f"without a replacement: {dict(calls)}")
 
         sources = Flagging().find_sources_in_image(sim.filename, cores=1, **options)
         if len(sources) != 4 or not all(s.flags & flags.WCSERR for s in sources):
