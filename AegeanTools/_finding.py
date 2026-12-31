@@ -232,8 +232,9 @@ def fit_island_data(
     *,
     docov: bool,
     dobias: bool,
-    estimate: EstimateParinfo,
+    estimate: EstimateParinfo | None,
     to_components: ResultToComponents,
+    initialisers: Sequence[str] | None = None,
 ) -> list[Source]:
     """
     Take an island, do all the parameter estimation and fitting.
@@ -251,7 +252,13 @@ def fit_island_data(
 
     estimate, to_components : function
         The initial guess and the conversion to sources, which are methods
-        of a SourceFinder.
+        of a SourceFinder. If estimate is None the guesses are those of the
+        initialisers.
+
+    initialisers : list of str
+        The ways to guess the components of the island, as names of
+        :data:`AegeanTools._island_fit.INITIALISERS`. The default ones if
+        not given.
 
     Returns
     -------
@@ -272,20 +279,27 @@ def fit_island_data(
         docov=docov,
         dobias=dobias,
         doislandflux=island_data.doislandflux,
+        initialisers=_island_fit.initialiser_names(initialisers),
     )
 
-    def guess(
-        island: _island_fit.Island, options: _island_fit.FitOptions, wcshelper: Any
-    ) -> lmfit.Parameters | None:
-        return estimate(
-            island.data,
-            island.rms,
-            island.curvature,
-            options.innerclip,
-            options.outerclip,
-            offsets=(island.xmin, island.ymin),
-            max_summits=options.max_summits,
-        )
+    guess: _island_fit.InitialGuess | None = None
+    if estimate is not None:
+        method = estimate
+
+        def guess(
+            island: _island_fit.Island,
+            options: _island_fit.FitOptions,
+            wcshelper: Any,
+        ) -> lmfit.Parameters | None:
+            return method(
+                island.data,
+                island.rms,
+                island.curvature,
+                options.innerclip,
+                options.outerclip,
+                offsets=(island.xmin, island.ymin),
+                max_summits=options.max_summits,
+            )
 
     def convert(
         island: _island_fit.Island,
@@ -299,7 +313,11 @@ def fit_island_data(
         return to_components(result, model, island_data, is_flag)
 
     return _island_fit.fit_island(
-        island, options, image.wcshelper, guess=guess, convert=convert
+        island,
+        options,
+        image.wcshelper,
+        guess=guess,
+        convert=convert,
     )
 
 

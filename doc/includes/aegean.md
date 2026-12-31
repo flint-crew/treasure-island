@@ -13,7 +13,8 @@ usage: aegean [-h] [--find] [--hdu HDU_INDEX] [--beam BEAM BEAM BEAM] [--slice S
               [--forcebkg BKG] [--cores CORES] [--noise NOISEIMG] [--background BACKGROUNDIMG] [--psf IMGPSF]
               [--autoload] [--out OUTFILE] [--table TABLES] [--tformats] [--blankout] [--colprefix COLUMN_PREFIX]
               [--maxsummits MAX_SUMMITS] [--seedclip INNERCLIP] [--floodclip OUTERCLIP] [--island] [--nopositive]
-              [--negative] [--region REGION] [--nocov] [--priorized PRIORIZED] [--ratio RATIO] [--noregroup]
+              [--negative] [--region REGION] [--nocov] [--initialisers NAMES]
+              [--priorized PRIORIZED] [--ratio RATIO] [--noregroup]
               [--input INPUT] [--catpsf CATPSF] [--regroup-eps REGROUP_EPS] [--save] [--outbase OUTBASE] [--debug]
               [--versions] [--cite]
               [image]
@@ -57,8 +58,8 @@ Output Options:
 
 Source finding/fitting configuration options:
   --maxsummits MAX_SUMMITS
-                        If more than *maxsummits* summits are detected in an island, no fitting is done, only
-                        estimation. [default: no limit]
+                        Fit no more than *maxsummits* components of an island, the brightest first. The others are
+                        listed with the shape of the beam and flagged as not fitted. [default: no limit]
   --seedclip INNERCLIP  The clipping value (in sigmas) for seeding islands. [default: 5]
   --floodclip OUTERCLIP
                         The clipping value (in sigmas) for growing islands. [default: 4]
@@ -67,6 +68,10 @@ Source finding/fitting configuration options:
   --negative            Report sources with negative fluxes. [default: false]
   --region REGION       Use this regions file to restrict source finding in this image. Use MIMAS region (.mim) files.
   --nocov               Don't use the covariance of the data in the fitting proccess. [Default = False]
+  --initialisers NAMES  The ways to guess the components of an island, as a list separated by commas, of: peaks,
+                        prominent, mixture. 'peaks' is a component at each local maximum. With more than one, each
+                        guess is fitted and the best fit is kept: '--initialisers peaks,prominent,mixture' for all of
+                        them. [default: peaks]
 
 Priorized Fitting config options:
   in addition to the above source fitting options

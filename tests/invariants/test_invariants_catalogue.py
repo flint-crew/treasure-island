@@ -43,7 +43,8 @@ ALL_FLAGS = (
     | flags.WCSERR
     | flags.PRIORIZED
 )
-BLIND = ["real", "psf", "pairs"]
+BLIND = ["real", "initialisers", "psf", "pairs"]
+EVERY_INITIALISER = ("peaks", "prominent", "mixture")
 PRIORIZED = ["priorized 1", "priorized 2", "priorized 3"]
 
 
@@ -57,10 +58,17 @@ def catalogue(name):
     aux = dict(
         rmsin=FILES + "1904-66_SIN_rms.fits", bkgin=FILES + "1904-66_SIN_bkg.fits"
     )
-    if name == "real":
-        # a real image, with its islands and the negative sources
+    if name in ("real", "initialisers"):
+        # a real image, with its islands and the negative sources: with the
+        # peaks as the only guess of an island, and with every initialiser
         sources = sf.SourceFinder().find_sources_in_image(
-            real, doislandflux=True, nonegative=False, cores=1, progress=False, **aux
+            real,
+            doislandflux=True,
+            nonegative=False,
+            cores=1,
+            progress=False,
+            initialisers=EVERY_INITIALISER if name == "initialisers" else None,
+            **aux,
         )
     elif name == "psf":
         # a psf that changes over the image

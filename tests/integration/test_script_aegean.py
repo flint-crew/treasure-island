@@ -237,6 +237,56 @@ def test_priorized():
     aegean.main()
 
 
+def test_initialisers(monkeypatch, capsys, tmp_path):
+    """
+    --initialisers takes one list, separated by commas, wherever it is on the
+    command line and in a configuration file
+    """
+    from astropy.table import Table
+
+    maps = [
+        "--background",
+        "tests/test_files/1904-66_SIN_bkg.fits",
+        "--noise",
+        "tests/test_files/1904-66_SIN_rms.fits",
+        "--cores",
+        "1",
+    ]
+    names = "peaks,prominent,mixture"
+    config = tmp_path / "aegean.ini"
+    config.write_text(f"initialisers = {names}\n")
+
+    def components(name, *arguments):
+        table = tmp_path / f"{name}.csv"
+        argv = ["", *arguments, *maps, "--table", str(table)]
+        monkeypatch.setattr(sys, "argv", argv)
+        if aegean.main() != 0:
+            raise AssertionError(f"aegean failed with {arguments}")
+        found = Table.read(tmp_path / f"{name}_comp.csv")
+        return list(zip(found["island"], found["source"]))
+
+    default = components("default", image_SIN)
+    if components("peaks", "--initialisers", "peaks", image_SIN) != default:
+        raise AssertionError("the peaks are not the default")
+    before = components("before", "--initialisers", names, image_SIN)
+    if before == default:
+        raise AssertionError("the catalogue of every initialiser is the default one")
+    if components("after", image_SIN, "--initialisers", names) != before:
+        raise AssertionError("not the same after the image as before it")
+    if components("config", image_SIN, "--config", str(config)) != before:
+        raise AssertionError("not the same from a configuration file")
+
+    # a name that is not known is an error of the command line
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["", image_SIN, "--initialisers", "peaks,summits"])
+    with pytest.raises(SystemExit) as stopped:
+        aegean.main()
+    if stopped.value.code != 2:
+        raise AssertionError(f"aegean exited with {stopped.value.code}")
+    if "summits" not in capsys.readouterr().err:
+        raise AssertionError("the error does not say what is wrong")
+
+
 def test_configfile():
     cfile = "aegean.ini"
     try:

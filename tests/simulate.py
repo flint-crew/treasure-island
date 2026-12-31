@@ -53,6 +53,16 @@ POINT_SNRS = (6, 7, 8, 10, 20)
 PAIR_SNRS = (20, 60)
 # in units of the beam. Two equal sources closer than 0.85 beams have one peak
 PAIR_SEPARATIONS = (0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0)
+# Every way to guess the components of an island, where the default is the
+# first alone: see AegeanTools._island_fit.INITIALISERS
+EVERY_INITIALISER = ("peaks", "prominent", "mixture")
+# the (peak, separation in beams) of the pairs that are also found with all of
+# them: faint ones that have a maximum each, and ones that are closer than that
+FAINT_PAIRS = ((8, 1.2), (10, 1.2))
+INITIALISER_PAIRS = (*FAINT_PAIRS, (20, 0.8), (20, 1.0), (60, 0.6), (60, 0.8))
+# and the (peak, major axis in beams) of single sources that are longer than
+# the beam, and one beam wide, which must not be taken for two
+LONG_SOURCES = ((8, 2.0), (10, 1.5))
 NOISE_SEEDS = (11, 12, 13, 14)
 NOISE_SIZE = 1200
 
@@ -336,11 +346,12 @@ def noise_metrics(seeds=NOISE_SEEDS):
 
 
 @functools.cache
-def pair_metrics(snr, separation, seed=None):
+def pair_metrics(snr, separation, seed=None, initialisers=None):
     """
     Blind source finding of 100 pairs of equal point sources, separated by the
     given number of beams, in the noise that the default mode assumes. Counts the
-    pairs by the number of components that they were found as.
+    pairs by the number of components that they were found as. The components of
+    an island are guessed by the initialisers, the default one if not given.
     """
     half = separation * BEAM / 2
     point = (float(snr), BEAM, BEAM, 0.0)
@@ -349,11 +360,39 @@ def pair_metrics(snr, separation, seed=None):
     sim = simulate(
         ((0.0, -half, *point), (0.0, half, *point)), noise="model", n=10, seed=seed
     )
-    xy = pixel_positions(sim, find(sim.filename))
+    xy = pixel_positions(sim, find(sim.filename, initialisers=initialisers))
     os.remove(sim.filename)
     counts = np.array(
         [
             np.sum(np.hypot(xy[:, 0] - xg, xy[:, 1] - yg) < half + 1.3 * BEAM)
+            for xg, yg in sim.groups
+        ]
+    )
+    return {
+        "one_component": int(np.sum(counts == 1)),
+        "two_components": int(np.sum(counts == 2)),
+        "other": int(np.sum((counts != 1) & (counts != 2))),
+    }
+
+
+@functools.cache
+def long_source_metrics(snr, major, seed=None, initialisers=None):
+    """
+    Blind source finding of 100 single sources that are longer than the beam:
+    gaussians of the given number of beams along the major axis and one beam
+    along the minor axis, in the noise that the default mode assumes. Counts the
+    sources by the number of components that they were found as, where one is
+    right. A source that was not found is among the others.
+    """
+    if seed is None:
+        seed = 2000 + 10 * int(snr) + int(round(10 * major))
+    source = (0.0, 0.0, float(snr), major * BEAM, BEAM, 30.0)
+    sim = simulate((source,), noise="model", n=10, seed=seed)
+    xy = pixel_positions(sim, find(sim.filename, initialisers=initialisers))
+    os.remove(sim.filename)
+    counts = np.array(
+        [
+            np.sum(np.hypot(xy[:, 0] - xg, xy[:, 1] - yg) < (major / 2 + 1.3) * BEAM)
             for xg, yg in sim.groups
         ]
     )
@@ -446,6 +485,18 @@ def all_metrics():
     for snr in PAIR_SNRS:
         for separation in PAIR_SEPARATIONS:
             cases[f"pairs/snr {snr}/{separation} beams"] = pair_metrics(snr, separation)
+    for snr, separation in FAINT_PAIRS:
+        cases[f"pairs/snr {snr}/{separation} beams"] = pair_metrics(snr, separation)
+    for snr, major in LONG_SOURCES:
+        name = f"long sources/snr {snr}/{major} by 1 beams"
+        cases[name] = long_source_metrics(snr, major)
+        cases["initialisers/" + name] = long_source_metrics(
+            snr, major, initialisers=EVERY_INITIALISER
+        )
+    for snr, separation in INITIALISER_PAIRS:
+        cases[f"initialisers/pairs/snr {snr}/{separation} beams"] = pair_metrics(
+            snr, separation, initialisers=EVERY_INITIALISER
+        )
     for stage in (1, 2, 3):
         cases[f"priorized/stage {stage}"] = priorized_metrics(stage)
         cases[f"priorized points/stage {stage}"] = priorized_point_metrics(stage)

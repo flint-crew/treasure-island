@@ -35,6 +35,16 @@ CASES = {
     "blind_real": [REAL, *MAPS, "--island", "--negative"],
     # without the covariance of the pixels in the fit
     "blind_real_nocov": [REAL, *MAPS, "--island", "--negative", "--nocov"],
+    # with every initialiser, where the default is the peaks alone. What is
+    # pinned is what the choice between their fits gives now, which is not
+    # right for every island: see the changelog
+    "blind_real_initialisers": [
+        REAL,
+        *MAPS,
+        "--negative",
+        "--initialisers",
+        "peaks,prominent,mixture",
+    ],
     # only the sources that are in a region
     "blind_region": [REAL, "--autoload"],
     # a constant background and noise
@@ -60,8 +70,14 @@ UNSTABLE = {
     # Island 1 has three components. On Linux with numpy 2.4 or later its fit
     # ends elsewhere and is flagged FITERR; on macOS, and on Linux with numpy
     # 2.2, it is not. In the same runs the uncertainty of the size of a
-    # component of island 56 is 2.6 times larger.
+    # component of island 56 is 2.6 times larger. That was with an amplitude
+    # that could be 5% above its pixel: now that it can be 12% above, island 1
+    # is flagged on Linux with numpy 2.2 as well, and macOS was not tried.
     "blind_galactic": (1, 56),
+    # Island 31 has two fits of one component, from two guesses, that end 0.6
+    # of a pixel apart. The second is kept as its score is better by 0.1018,
+    # where it has to be better by 0.1: see MIN_IMPROVEMENT of _island_fit
+    "blind_real_initialisers": (31,),
 }
 
 
