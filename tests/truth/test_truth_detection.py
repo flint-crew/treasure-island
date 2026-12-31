@@ -91,3 +91,57 @@ def test_close_pairs_are_two_components(snr, separation):
             f"only {metrics['two_components']} of 100 pairs that are {separation} "
             f"beams apart, with peaks of {snr}, were found as two components: {metrics}"
         )
+
+
+# With every initialiser, which the default does not use: the fewest of 100
+# pairs that have to be found as two components. Seen, in five realisations of
+# the noise, with what the default finds of them after it: 87 to 95 (96 to 98)
+# and 98 to 100 (99 to 100) of the faint pairs that have a maximum each, and
+# of the pairs that have one maximum 64 to 69 (0 to 3), 99 to 100 (92 to 96),
+# 75 to 81 (none) and 99 to 100 (none)
+INITIALISER_PAIRS = {
+    (8, 1.2): 80,
+    (10, 1.2): 93,
+    (20, 0.8): 55,
+    (20, 1.0): 95,
+    (60, 0.6): 65,
+    (60, 0.8): 96,
+}
+# and the fewest of 100 sources that are longer than the beam that have to be
+# found as one. Seen: 94 to 100 (59 to 71) and 98 to 100 (96 to 100)
+LONG_SOURCES = {(8, 2.0): 88, (10, 1.5): 93}
+
+
+@pytest.mark.parametrize("snr, separation", simulate.INITIALISER_PAIRS)
+def test_initialisers_find_close_pairs(snr, separation):
+    """
+    With every initialiser the fit of two components is chosen over that of
+    one if it is the better for its parameters. Two faint sources that have a
+    maximum each must not be lost to one component that lies over both, and
+    two that are too close to have a maximum each can be found
+    """
+    metrics = simulate.pair_metrics(
+        snr, separation, initialisers=simulate.EVERY_INITIALISER
+    )
+    if metrics["two_components"] < INITIALISER_PAIRS[snr, separation]:
+        raise AssertionError(
+            f"only {metrics['two_components']} of 100 pairs that are {separation} "
+            f"beams apart, with peaks of {snr}, were found as two components: {metrics}"
+        )
+
+
+@pytest.mark.parametrize("snr, major", simulate.LONG_SOURCES)
+def test_initialisers_do_not_split_a_long_source(snr, major):
+    """
+    One faint source that is longer than the beam is as much like two sources
+    as it is like one. It must be found as one: the default finds two maxima
+    in a third of those of 2 beams and 8 sigma, and gives each a component
+    """
+    metrics = simulate.long_source_metrics(
+        snr, major, initialisers=simulate.EVERY_INITIALISER
+    )
+    if metrics["one_component"] < LONG_SOURCES[snr, major]:
+        raise AssertionError(
+            f"only {metrics['one_component']} of 100 sources of {major} by 1 beams, "
+            f"with a peak of {snr}, were found as one component: {metrics}"
+        )

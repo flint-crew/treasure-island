@@ -169,6 +169,42 @@ metric value
 "pairs/snr 60/3.0 beams/one_component" 0.0
 "pairs/snr 60/3.0 beams/two_components" 100.0
 "pairs/snr 60/3.0 beams/other" 0.0
+"pairs/snr 8/1.2 beams/one_component" 0.0
+"pairs/snr 8/1.2 beams/two_components" 98.0
+"pairs/snr 8/1.2 beams/other" 2.0
+"pairs/snr 10/1.2 beams/one_component" 0.0
+"pairs/snr 10/1.2 beams/two_components" 99.0
+"pairs/snr 10/1.2 beams/other" 1.0
+"long sources/snr 8/2.0 by 1 beams/one_component" 62.0
+"long sources/snr 8/2.0 by 1 beams/two_components" 35.0
+"long sources/snr 8/2.0 by 1 beams/other" 3.0
+"initialisers/long sources/snr 8/2.0 by 1 beams/one_component" 94.0
+"initialisers/long sources/snr 8/2.0 by 1 beams/two_components" 6.0
+"initialisers/long sources/snr 8/2.0 by 1 beams/other" 0.0
+"long sources/snr 10/1.5 by 1 beams/one_component" 100.0
+"long sources/snr 10/1.5 by 1 beams/two_components" 0.0
+"long sources/snr 10/1.5 by 1 beams/other" 0.0
+"initialisers/long sources/snr 10/1.5 by 1 beams/one_component" 98.0
+"initialisers/long sources/snr 10/1.5 by 1 beams/two_components" 2.0
+"initialisers/long sources/snr 10/1.5 by 1 beams/other" 0.0
+"initialisers/pairs/snr 8/1.2 beams/one_component" 5.0
+"initialisers/pairs/snr 8/1.2 beams/two_components" 95.0
+"initialisers/pairs/snr 8/1.2 beams/other" 0.0
+"initialisers/pairs/snr 10/1.2 beams/one_component" 2.0
+"initialisers/pairs/snr 10/1.2 beams/two_components" 98.0
+"initialisers/pairs/snr 10/1.2 beams/other" 0.0
+"initialisers/pairs/snr 20/0.8 beams/one_component" 35.0
+"initialisers/pairs/snr 20/0.8 beams/two_components" 65.0
+"initialisers/pairs/snr 20/0.8 beams/other" 0.0
+"initialisers/pairs/snr 20/1.0 beams/one_component" 0.0
+"initialisers/pairs/snr 20/1.0 beams/two_components" 100.0
+"initialisers/pairs/snr 20/1.0 beams/other" 0.0
+"initialisers/pairs/snr 60/0.6 beams/one_component" 21.0
+"initialisers/pairs/snr 60/0.6 beams/two_components" 79.0
+"initialisers/pairs/snr 60/0.6 beams/other" 0.0
+"initialisers/pairs/snr 60/0.8 beams/one_component" 0.0
+"initialisers/pairs/snr 60/0.8 beams/two_components" 100.0
+"initialisers/pairs/snr 60/0.8 beams/other" 0.0
 "priorized/stage 1/sources" 144.0
 "priorized/stage 1/measured_peak_flux" 144.0
 "priorized/stage 1/bias_peak_flux" 0.0723

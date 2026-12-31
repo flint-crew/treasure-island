@@ -667,17 +667,31 @@ def test_fit_island_fits_a_point_source_once(monkeypatch):
     fit_pixels = island_fit.fit_pixels
 
     def counting(*args, **kwargs):
-        fits.append(args[1]["components"].value)
+        fits.append((args[1]["components"].value, args[1]["c0_sx"].vary))
         return fit_pixels(*args, **kwargs)
 
     monkeypatch.setattr(island_fit, "fit_pixels", counting)
     island, _ = sources_of((0.3, -0.2, 30.0, 1), seed=5)
     new, _ = fitted(island)
-    if fits != [1]:
-        raise AssertionError(f"fits of {fits} components")
+    if fits != [(1, True)]:
+        raise AssertionError(f"fits of {fits}: (components, with shapes)")
     old, _ = fitted(island, PEAKS)
     if not np.array_equal(components(new), components(old)):
         raise AssertionError("not the fit of the peaks")
+
+
+def counted_fits(monkeypatch):
+    """The (components, whether their shapes are fitted) of every fit from here on"""
+    fits = []
+    fit_pixels = island_fit.fit_pixels
+
+    def counting(*args, **kwargs):
+        params = args[1]
+        fits.append((int(params["components"].value), bool(params["c0_sx"].vary)))
+        return fit_pixels(*args, **kwargs)
+
+    monkeypatch.setattr(island_fit, "fit_pixels", counting)
+    return fits
 
 
 def test_fit_island_does_not_fit_a_guess_that_can_not_be_better(monkeypatch):
@@ -685,21 +699,156 @@ def test_fit_island_does_not_fit_a_guess_that_can_not_be_better(monkeypatch):
     Two sources that the peaks find. A third component would cost more than the
     whole score of the fit of two, so the guess of three is not fitted
     """
-    fits = []
-    fit_pixels = island_fit.fit_pixels
-
-    def counting(*args, **kwargs):
-        fits.append(int(args[1]["components"].value))
-        return fit_pixels(*args, **kwargs)
-
-    monkeypatch.setattr(island_fit, "fit_pixels", counting)
+    fits = counted_fits(monkeypatch)
     island, places = sources_of((0, -4, 30.0, 1), (0, 4, 30.0, 1), seed=9)
     guesses = island_fit.island_guesses(island, OPTIONS, Helper())
     if sorted(g["components"].value for g in guesses) != [1, 2, 3]:
         raise AssertionError("not a guess of one, two and three components")
     new, _ = fitted(island)
-    if fits != [1, 2] or not near(components(new), places, 0.2):
-        raise AssertionError(f"fits of {fits} components")
+    if (3, True) in fits or (2, True) not in fits:
+        raise AssertionError(f"fits of {fits}: (components, with shapes)")
+    if fits != sorted(fits, key=lambda fit: 6 * fit[0] if fit[1] else 3.5 * fit[0]):
+        raise AssertionError(f"not in the order of the parameters: {fits}")
+    if not near(components(new), places, 0.2):
+        raise AssertionError(f"components at {components(new)[:, 1:3]}: {places}")
+
+
+##
+# Sources with the shape of the beam
+##
+def test_as_points():
+    half = 0.5 * BEAM
+    island, _ = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    guess = island_fit.guess_mixture(island, OPTIONS, Helper())[1]
+    before = components(guess)
+    points = island_fit.as_points(guess, island.pixbeam)
+    sigma = BEAM * island_fit.FWHM2CC
+    for number in range(2):
+        prefix = f"c{number}_"
+        for name, value in (("sx", sigma), ("sy", sigma), ("theta", 0.0)):
+            parameter = points[prefix + name]
+            if parameter.vary or parameter.value != pytest.approx(value):
+                raise AssertionError(f"{name} of {parameter.value} is not the beam")
+        if not int(points[prefix + "flags"].value) & island_fit.flags.FIXED2PSF:
+            raise AssertionError("the component is not flagged as fixed to the psf")
+        for name in ("amp", "xo", "yo"):
+            if not points[prefix + name].vary:
+                raise AssertionError(f"{name} is not fitted")
+            if points[prefix + name].value != guess[prefix + name].value:
+                raise AssertionError(f"{name} is not that of the guess")
+    if island_fit.free_parameters(points) != 6:
+        raise AssertionError("not three parameters for each point")
+    # the guess is as it was
+    if not np.array_equal(components(guess), before) or not guess["c0_sx"].vary:
+        raise AssertionError("the guess was changed")
+    if island_fit.free_parameters(guess) != 12:
+        raise AssertionError("not six parameters for each component")
+    # a guess whose shapes are not fitted is that model already
+    if island_fit.as_points(points, island.pixbeam) is not None:
+        raise AssertionError("points of a guess that has no shape to fit")
+
+
+def test_island_candidates():
+    half = 0.5 * BEAM
+    island, _ = sources_of((0, -half, 60.0, 1), (0, half, 20.0, 1))
+    one, two = island_fit.guess_mixture(island, OPTIONS, Helper())[:2]
+
+    # one guess is fitted as it is
+    (only,) = island_fit.island_candidates([two], island.pixbeam)
+    if only.points or only.params is not two or only.counted != 12 or only.guess != 0:
+        raise AssertionError("one guess is not the one model to fit")
+
+    # more than one are each fitted as points too, the fewest parameters first
+    candidates = island_fit.island_candidates([two, one], island.pixbeam)
+    point = island_fit.POINT_PARAMETERS
+    found = [(c.guess, c.points, c.counted) for c in candidates]
+    expected = [(1, True, point), (1, False, 6), (0, True, 2 * point), (0, False, 12)]
+    if found != expected:
+        raise AssertionError(f"candidates of {found}")
+    for candidate in candidates:
+        fitted_shapes = candidate.params["c0_sx"].vary
+        if fitted_shapes == candidate.points:
+            raise AssertionError("the shapes of points are fitted, or of no other")
+    if not 3 < point < 6:
+        raise AssertionError("a point costs less than its fit, or as much as a shape")
+
+
+def test_fit_island_finds_two_faint_sources_that_have_a_maximum_each(monkeypatch):
+    """
+    Two sources of 8 sigma that are 1.2 beams apart. One component with a shape
+    lies over both and leaves less than the noise, for half the parameters of
+    two components: counted so, the two are one. As points they are found, and
+    they are measured with their shapes, as the peaks measure them
+    """
+    island, places = sources_of((0, -3, 8.0, 1), (0, 3, 8.0, 1), seed=3)
+    if np.count_nonzero((island.curvature == -1) & np.isfinite(island.data)) != 2:
+        raise AssertionError("the sources do not have a maximum each")
+    new, is_flag = fitted(island)
+    found = components(new)
+    if not near(found, places, 0.3) or is_flag != 0:
+        raise AssertionError(f"components at {found[:, 1:3]}: {places}")
+    if not (new["c0_sx"].vary and new["c1_sx"].vary):
+        raise AssertionError("the shapes of the sources were not fitted")
+    old, _ = fitted(island, PEAKS)
+    if not np.array_equal(found, components(old)):
+        raise AssertionError("not the fit of the guess of the peaks")
+
+    # a point that counts for as much as a component with a shape is no use
+    monkeypatch.setattr(island_fit, "POINT_PARAMETERS", 6.0)
+    one, _ = fitted(island)
+    if one["components"].value != 1:
+        raise AssertionError("two components, with points that cost as much as they")
+
+
+def test_fit_island_does_not_split_a_faint_source_that_is_longer_than_the_beam(
+    monkeypatch,
+):
+    """
+    One source of 2 by 1 beams and 8 sigma, in noise that gives it two maxima.
+    Two points are like it too, and count for a parameter more than the one
+    component that it is. If they counted for the six that are fitted for
+    them, the noise would decide, and here it decides for two
+    """
+    shape = (81, 81)
+    image = noise(shape, 18) + gaussian(shape, 40.3, 39.8, 8.0, 2 * BEAM, BEAM, pa=30.0)
+    island = island_at(image, 40, 40)
+    old, _ = fitted(island, PEAKS)
+    if old["components"].value != 2:
+        raise AssertionError("the peaks do not split the source")
+    new, is_flag = fitted(island)
+    if new["components"].value != 1 or is_flag != 0:
+        raise AssertionError(f"{new['components'].value} components for one source")
+    size = np.sort(components(new)[0, 3:5]) * island_fit.CC2FHWM / BEAM
+    if not (0.7 < size[0] < 1.3 and 1.6 < size[1] < 2.9):
+        raise AssertionError(f"a source of {size} beams")
+
+    monkeypatch.setattr(island_fit, "POINT_PARAMETERS", 3.0)
+    split, _ = fitted(island)
+    if split["components"].value != 2:
+        raise AssertionError("one component, with points that cost what is fitted")
+
+
+def test_fit_island_keeps_the_points_if_their_shapes_can_not_be_fitted(monkeypatch):
+    """Then the points are what is measured, and they are flagged as such"""
+    fit_pixels = island_fit.fit_pixels
+
+    def failing(*args, **kwargs):
+        params = args[1]
+        if params["components"].value == 2 and params["c0_sx"].vary:
+            raise island_fit.AegeanNaNModelError("no model")
+        return fit_pixels(*args, **kwargs)
+
+    monkeypatch.setattr(island_fit, "fit_pixels", failing)
+    island, places = sources_of((0, -3, 8.0, 1), (0, 3, 8.0, 1), seed=3)
+    model, _ = fitted(island)
+    found = components(model)
+    if not near(found, places, 0.3):
+        raise AssertionError(f"components at {found[:, 1:3]}: {places}")
+    for number in range(2):
+        if model[f"c{number}_sx"].vary:
+            raise AssertionError("the shape of a point was fitted")
+        if not int(model[f"c{number}_flags"].value) & island_fit.flags.FIXED2PSF:
+            raise AssertionError("a point is not flagged as fixed to the psf")
 
 
 def test_fit_island_with_a_guess_fits_only_that_one(monkeypatch):
